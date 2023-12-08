@@ -1,0 +1,34 @@
+//
+//  cc_write_bitstream.h
+//  aom
+//
+//  Created by wang kai on 2023/1/23.
+//
+
+#ifndef cc_write_bitstream_h
+#define cc_write_bitstream_h
+
+#include <stdio.h>
+#include "av1/common/blockd.h"
+#include "cc_video_enc.h"
+
+void cc_write_partition(ccAv1_s *ccAv1,PARTITION_TYPE p,int block_x,int block_y,int block_size);
+int cc_write_skip(ccAv1_s *ccAv1, int block_x,int block_y);
+void cc_write_cdef(ccAv1_s *ccAv1, int block_x,int block_y);
+void cc_write_intra_prediction_modes(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
+void cc_write_delta_q_params(ccAv1_s *ccAv1, int block_x,int block_y);
+void cc_write_filter_intra_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
+void cc_write_selected_tx_size(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
+void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
+                         int block, TX_SIZE tx_size);
+int cc_updata_partition_context(const ccAv1_s *ccAv1, int mi_row,
+                                int mi_col, BLOCK_SIZE bsize) ;
+
+int cc_write_skip_mode(ccAv1_s *ccAv1, int block_x,int block_y);
+int cc_write_is_inter(ccAv1_s *ccAv1, int block_x,int block_y,int is_inter);
+void cc_write_ref_frames(ccAv1_s *ccAv1,int block_x,int block_y,int bsize);
+void cc_write_inter_mode(ccAv1_s *ccAv1,int block_x,int block_y,int bsize,int16_t mode_ctx);
+void cc_write_tx_size_vartx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
+void cc_write_palette_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
+void pack_map_tokens(aom_writer *w, const TokenExtra **tp,int n, int num, MapCdf map_pb_cdf) ;
+#endif /* cc_write_bitstream_h */

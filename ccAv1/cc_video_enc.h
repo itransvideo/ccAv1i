@@ -1,0 +1,157 @@
+//
+//  cc_video_enc.h
+//  aom
+//
+//  Created by wang kai on 2022/12/21.
+//
+
+#ifndef cc_video_enc_h
+#define cc_video_enc_h
+
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include "av1/common/blockd.h"
+#include "av1/encoder/encoder.h"
+#include "aom_dsp/bitwriter.h"
+
+//1: read from debugData_spec for bd-rate
+//2: read from debugData
+//3: autonomous mode
+
+#define DEBUG_MODE 2
+
+typedef struct _ccAv1_SB_s ccAv1_SB_s;
+typedef struct _ccAv1_s ccAv1_s;
+typedef struct _ccAv1_frame_s ccAv1_frame_s;
+
+struct _ccAv1_s{
+    int width,height,framerate;
+    int SB_width,SB_height;
+    int mi_width,mi_height;
+    unsigned char *ucp_stream;
+    int bit_stream_length;
+    int SB_size;
+    ccAv1_SB_s *pccAv1_SB;
+    ccAv1_frame_s *pRecon_frame,*pCur_frame,*pRef_frame,*pLast_frame;
+    MB_MODE_INFO **mi_grid_base;
+    int mi_grid_base_stride;
+    CoeffBufferPool coeff_buffer_pool;
+    CB_COEFF_BUFFER *coeff_buffer_base;
+    int total_frame_counter;
+    bool this_key_frame_forced;
+    int last_boosted_qindex;
+    
+    
+    int show_existing_frame;
+    int show_frame;
+    int current_frame_id;
+    int render_width,render_height;
+    int superres_scale_denominator;
+    int superres_upscaled_width,superres_upscaled_height;
+    
+    EncQuantDequantParams enc_quant_dequant_params;
+    SequenceHeader seq_params;
+    CommonQuantParams quant_params;
+    CurrentFrame current_frame;
+    FeatureFlags features;
+    DeltaQInfo delta_q_info;
+    
+    int current_base_qindex;
+    loop_filter_info_n lf_info; /*!< Loop filter info */
+    struct loopfilter lf;       /*!< Loop filter parameters */
+    CdefInfo cdef_info;
+    
+    aom_writer *w;
+    FRAME_CONTEXT *tile_ctx;
+    FRAME_CONTEXT *fc;
+    FRAME_CONTEXT *default_frame_context;
+    
+    CommonContexts above_contexts;
+    
+    int ref_frame_flags;
+    int remapped_ref_idx[REF_FRAMES];
+    int refresh[REF_FRAMES];
+    RefCntBuffer *scaled_ref_buf[INTER_REFS_PER_FRAME];
+    FRAME_UPDATE_TYPE update_type[MAX_STATIC_GF_GROUP_LENGTH];
+    unsigned char arf_src_offset[MAX_STATIC_GF_GROUP_LENGTH];
+    RefCntBuffer *ref_frame_map[REF_FRAMES],*cur_frame;
+    int frame_parallel_level[MAX_STATIC_GF_GROUP_LENGTH];
+    int fb_of_context_type[REF_FRAMES];
+    BufferPool *buffer_pool;
+    
+    unsigned int gf_frame_index,frame_number;
+    uint8_t neighbors_ref_counts[REF_FRAMES];
+    
+    PARTITION_CONTEXT left_partition_context[MAX_MIB_SIZE];
+    ENTROPY_CONTEXT left_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE];
+    TXFM_CONTEXT left_txfm_context_buffer[MAX_MIB_SIZE];
+    
+    uint8_t refmv_count;
+    uint16_t ref_mv_weight[MAX_REF_MV_STACK_SIZE];
+    CANDIDATE_MV ref_mv_stack[MAX_REF_MV_STACK_SIZE];
+    
+    int64_t starting_buffer_level;
+    int64_t optimal_buffer_level;
+    int64_t buffer_level;
+    int64_t bits_off_target;
+    int target_bandwidth;
+    int avg_frame_bandwidth;
+    int frames_since_key;
+    int under_shoot_pct;
+    int over_shoot_pct;
+    int this_frame_target;
+    int64_t sb64_target_rate;
+    double rate_correction_factors[RATE_FACTOR_LEVELS];
+    int last_inter_qindex;
+    
+    int sum_square_error[16][16];
+    int sum_error[16][16];
+    
+    int encoding_stage;
+    int partition[16][16];
+    uint8_t color_index_map[2][4096];
+    TokenExtra color_token[3][4096];
+};
+
+struct _ccAv1_SB_s{
+    int SB_size,block_size;
+    int sb_x,sb_y;
+    int block_x,block_y;
+    ccAv1_s *pccAv1;
+    int pixel_offset[3];
+};
+
+struct _ccAv1_frame_s{
+    unsigned char *pYUV[3];
+    int width[3];
+    int stride[3];
+    int height[3];
+    int padding[3];
+    unsigned char * frame[3];
+};
+
+typedef struct ccav1_codec_arg_definitions {
+    arg_def_t width;
+    arg_def_t height;
+    arg_def_t target_bitrate;
+    arg_def_t framerate;
+    arg_def_t outputfile;
+    arg_def_t limit;
+    arg_def_t cq_level;
+}ccav1_codec_arg_definitions_t;
+
+struct ccAv1EncoderConfig {
+    int width;
+    int height;
+    int target_bitrate;
+    int cq_level;
+    int framerate;
+    int framelimit;
+    char outputfile[1000];
+    char temppath[1000];
+};
+void cc_clear_context(ccAv1_s* pccAv1);
+
+#endif /* cc_video_enc_h */

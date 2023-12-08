@@ -1,0 +1,1212 @@
+//
+//  cc_video_inter_prediction.c
+//  aom
+//
+//  Created by wang kai on 2023/2/14.
+//
+
+#include "cc_video_inter_prediction.h"
+#include "cc_video_frame.h"
+
+#include "av1/common/enums.h"
+#include "av1/common/common_data.h"
+#include "av1/encoder/encodemb.h"
+#include "av1/encoder/encodetxb.h"
+#include "cc_write_bitstream.h"
+
+
+extern FILE *dumpData;
+#if (DEBUG_MODE==2)
+extern FILE *debugData;
+#endif
+extern FILE *debugData_colormap;
+extern FILE *debugData_colormap_spec;
+extern FILE *debugData_spec;
+extern FILE *enc_dec_debug;
+
+extern const BLOCK_SIZE ss_size_lookup[BLOCK_SIZES_ALL][2][2];
+
+extern void av1_fwd_txfm(const int16_t *src_diff, tran_low_t *coeff, int diff_stride,
+                         TxfmParam *txfm_param);
+
+extern AV1_QUANT_FACADE quant_func_list[AV1_XFORM_QUANT_TYPES];
+extern uint8_t av1_get_txb_entropy_context(const tran_low_t *qcoeff,
+                                           const SCAN_ORDER *scan_order, int eob);
+
+extern void cc_set_q_index(const EncQuantDequantParams *enc_quant_dequant_params,
+                           int qindex, struct macroblock_plane *plane);
+
+extern void build_intra_predictors(
+    const uint8_t *ref, int ref_stride, uint8_t *dst, int dst_stride,
+    PREDICTION_MODE mode, int p_angle, FILTER_INTRA_MODE filter_intra_mode,
+    TX_SIZE tx_size, int disable_edge_filter, int n_top_px, int n_topright_px,
+    int n_left_px, int n_bottomleft_px, int intra_edge_filter_type);
+
+extern void enc_calc_subpel_params(const MV *const src_mv,
+                                   InterPredParams *const inter_pred_params,
+                                   uint8_t **pre,
+                                   SubpelParams *subpel_params,
+                                   int *src_stride);
+extern  int unscaled_value(int val, const struct scale_factors *sf) ;
+
+extern void encode_mv_component(aom_writer *w, int comp, nmv_component *mvcomp,
+                                MvSubpelPrecision precision);
+
+extern unsigned int sad(const uint8_t *a, int a_stride, const uint8_t *b,
+                               int b_stride, int width, int height);
+
+extern void aom_var_filter_block2d_bil_first_pass_c(const uint8_t *a, uint16_t *b,
+                                                    unsigned int src_pixels_per_line,
+                                                    unsigned int pixel_step,
+                                                    unsigned int output_height,
+                                                    unsigned int output_width,
+                                                    const uint8_t *filter);
+extern void aom_var_filter_block2d_bil_second_pass_c(const uint16_t *a, uint8_t *b,
+                                                     unsigned int src_pixels_per_line,
+                                                     unsigned int pixel_step,
+                                                     unsigned int output_height,
+                                                     unsigned int output_width,
+                                                     const uint8_t *filter);
+
+extern void variance(const uint8_t *a, int a_stride, const uint8_t *b,
+                     int b_stride, int w, int h, uint32_t *sse, int *sum);
+
+extern int cc_palette_tokenize_map(ccAv1_s *ccAv1,int block_x,int block_y,int block_size, int plane);
+extern int intra_palette_prediction(ccAv1_s *ccAv1,int block_x,int block_y,int block_size,int plane, unsigned char *dst,int dst_stride);
+
+
+#define CLIP(x, lo, hi) ((x) < (lo) ? (lo) : (x) > (hi) ? (hi) : (x))
+
+void cc_write_intra_prediction_modes_inter(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
+{
+    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+//     MB_MODE_INFO * above_mi ;
+//     MB_MODE_INFO * left_mi ;
+    BLOCK_SIZE bsize =subsize_lookup[0][(int)(log2(block_size>>2))];
+
+//      if((block_x>>2)>0) left_mi = ccAv1->mi_grid_base[p4x4-1];
+//      if((block_y>>2)>0) above_mi = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
+
+    aom_write_symbol(ccAv1->w, mbmi->mode, ccAv1->tile_ctx->y_mode_cdf[size_group_lookup[bsize]],
+                     INTRA_MODES);
+
+    int is_cfl_allowed = (block_size <= 32);
+    
+    aom_write_symbol(ccAv1->w, mbmi->uv_mode, ccAv1->tile_ctx->uv_mode_cdf[is_cfl_allowed][mbmi->mode],
+                     UV_INTRA_MODES - !is_cfl_allowed);
+    if((ccAv1->features.allow_screen_content_tools==true)&&(block_size>=8))
+    {
+        cc_write_palette_mode_info(ccAv1, block_x,block_y,block_size);
+    }
+
+}
+
+//void cc_av1_collect_neighbors_ref_counts(ccAv1_s *ccAv1) {
+//  av1_zero(xd->neighbors_ref_counts);
+//
+//  uint8_t *const ref_counts = xd->neighbors_ref_counts;
+//
+//  const MB_MODE_INFO *const above_mbmi = xd->above_mbmi;
+//  const MB_MODE_INFO *const left_mbmi = xd->left_mbmi;
+//  const int above_in_image = xd->up_available;
+//  const int left_in_image = xd->left_available;
+//
+//  // Above neighbor
+//  if (above_in_image && is_inter_block(above_mbmi)) {
+//    ref_counts[above_mbmi->ref_frame[0]]++;
+//    if (has_second_ref(above_mbmi)) {
+//      ref_counts[above_mbmi->ref_frame[1]]++;
+//    }
+//  }
+//
+//  // Left neighbor
+//  if (left_in_image && is_inter_block(left_mbmi)) {
+//    ref_counts[left_mbmi->ref_frame[0]]++;
+//    if (has_second_ref(left_mbmi)) {
+//      ref_counts[left_mbmi->ref_frame[1]]++;
+//    }
+//  }
+//}
+
+void cc_add_ref_mv_candidate(
+    const MB_MODE_INFO *const candidate, const MV_REFERENCE_FRAME rf,
+    uint8_t *refmv_count, uint8_t *ref_match_count, uint8_t *newmv_count,
+    CANDIDATE_MV *ref_mv_stack, uint16_t *ref_mv_weight,
+    uint16_t weight) {
+  if (!is_inter_block(candidate)) return;
+  assert(weight % 2 == 0);
+  int index, ref;
+
+  {
+    // single reference frame
+    for (ref = 0; ref < 2; ++ref) {
+      if (candidate->ref_frame[ref] == rf) {
+        const int_mv this_refmv = get_block_mv(candidate, ref);
+        for (index = 0; index < *refmv_count; ++index) {
+          if (ref_mv_stack[index].this_mv.as_int == this_refmv.as_int) {
+            ref_mv_weight[index] += weight;
+            break;
+          }
+        }
+
+        // Add a new item to the list.
+        if (index == *refmv_count && *refmv_count < MAX_REF_MV_STACK_SIZE) {
+          ref_mv_stack[index].this_mv = this_refmv;
+          ref_mv_weight[index] = weight;
+          ++(*refmv_count);
+        }
+        if (have_newmv_in_inter_mode(candidate->mode)) ++*newmv_count;
+        ++*ref_match_count;
+      }
+    }
+  }
+}
+void cc_clamp_mv_ref(MV *mv, ccAv1_s *ccAv1,int block_x,int block_y,int block_size) {
+  const SubpelMvLimits mv_limits = {
+    -block_x*8 - GET_MV_SUBPEL(block_size) - MV_BORDER,
+    (ccAv1->width-block_x-block_size)*8 + GET_MV_SUBPEL(block_size) + MV_BORDER,
+    -block_y*8- GET_MV_SUBPEL(block_size) - MV_BORDER,
+    (ccAv1->height-block_y-block_size)*8 + GET_MV_SUBPEL(block_size) + MV_BORDER
+  };
+  clamp_mv(mv, &mv_limits);
+}
+
+int cc_get_ref_mode_ctx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
+{
+    int mode_context[MODE_CTX_REF_FRAMES],col_match_count = 0,row_match_count=0;
+    int row_start = -8,col_start = -8;
+    CANDIDATE_MV *ref_mv_stack = ccAv1->ref_mv_stack;
+    int_mv mv_ref_list[MAX_MV_REF_CANDIDATES]={0};
+    uint8_t newmv_count=0;
+    int max_row_offset = 0, max_col_offset = 0;
+    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
+    MB_MODE_INFO* pthisMi =ccAv1->mi_grid_base[p4x4];
+    
+    ccAv1->refmv_count = 0;
+    const int row_adj = ((block_size>>2) < mi_size_high[BLOCK_8X8]) && ((block_y>>2) & 0x01);
+    const int col_adj = ((block_size>>2) < mi_size_wide[BLOCK_8X8]) && ((block_x>>2) & 0x01);
+
+    if((block_x==272)&&(block_y==96))
+        printf("");
+    if((block_x==112)&&(block_y==32))
+        printf("");
+    if(((block_y)>>2)>0)
+    {
+        MB_MODE_INFO* ptop = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
+        if( ((block_size>>2)>=2)&&((block_size>>2)<=mi_size_wide[ptop->bsize]) )
+        {
+            row_start = (block_size==8?-8:-16);
+        }
+        row_start = -mi_size_wide[ptop->bsize]*4;
+        
+//        max_row_offset = -(MVREF_ROW_COLS << 1) + row_adj;
+//
+//        if ((block_size>>2) < mi_size_high[BLOCK_8X8])
+//          max_row_offset = -(2 << 1) + row_adj;
+//
+//        max_row_offset =clamp(max_row_offset, 0 - (block_x>>2), ccAv1->mi_width - (block_x>>2) - 1);
+
+        for(int i=0;i<block_size>>2;)
+        {
+            int weight =(block_size>>2)<=mi_size_wide[ptop->bsize]?AOMMIN(6,mi_size_high[ptop->bsize]):2;
+            int len = AOMMIN(mi_size_wide[ptop->bsize],(block_size>>2));
+            len =((block_size>=64)?AOMMAX(4, len):len);
+            
+            cc_add_ref_mv_candidate(ptop,LAST_FRAME,&ccAv1->refmv_count,&row_match_count,&newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,weight*len);
+            i+=len;
+            ptop=ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride+i];
+            
+            row_start = -weight*4-4;
+        }
+    }
+    if(((block_x)>>2)>0)
+    {
+        MB_MODE_INFO* pleft = ccAv1->mi_grid_base[p4x4-1];
+        if( ((block_size>>2)>=2)&&((block_size>>2)<=mi_size_high[pleft->bsize]) )
+        {
+            col_start = (block_size==8?-8:-16);
+        }
+        col_start = -mi_size_wide[pleft->bsize]*4;
+        
+        for(int i=0;i<block_size>>2;)
+        {
+//            if((pleft->ref_frame[0]>INTRA_FRAME)&&(pleft->mv[0].as_int==pthisMi->mv[0].as_int))
+//            {
+//                col_match_count++;
+//            }
+            int weight =(block_size>>2)<=mi_size_high[pleft->bsize]?AOMMIN(6,mi_size_wide[pleft->bsize]):2;
+            int len = AOMMIN(mi_size_high[pleft->bsize],(block_size>>2));
+            len =((block_size>=64)?AOMMAX(4, len):len);
+            
+            cc_add_ref_mv_candidate(pleft,LAST_FRAME,&ccAv1->refmv_count,&col_match_count,&newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,len*weight);
+
+            i+=len;
+//            pleft+=ccAv1->mi_grid_base_stride*mi_size_high[pleft->bsize];
+            pleft=ccAv1->mi_grid_base[p4x4-1+i*ccAv1->mi_grid_base_stride];
+            col_start = -weight*4-4;
+        }
+
+    }
+    if( ((block_y>>2)>0)&&(((block_x+block_size)>>2)<(ccAv1->mi_grid_base_stride-1)) )
+    {
+        MB_MODE_INFO* ptopright = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride+(block_size>>2)];
+//        if((ptopright->ref_frame[0]>INTRA_FRAME)&&(ptopright->mv[0].as_int==pthisMi->mv[0].as_int))
+//        {
+//            row_match_count++;
+//        }
+        cc_add_ref_mv_candidate(ptopright,LAST_FRAME,&ccAv1->refmv_count,&row_match_count,&newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,4);
+
+    }
+    int nearest_refmv_count =ccAv1->refmv_count;
+    for (int idx = 0; idx < nearest_refmv_count; ++idx)
+        ccAv1->ref_mv_weight[idx] += REF_CAT_LEVEL;
+
+    uint8_t nearest_match = (row_match_count > 0) + (col_match_count > 0);
+    uint8_t dummy_newmv_count = 0;
+    if( ((block_y>>2)>0)&&((block_x>>2)>0) )
+    {
+        MB_MODE_INFO* ptopleft = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride-1];
+//        if((ptopleft->ref_frame[0]>INTRA_FRAME)&&(ptopleft->mv[0].as_int==pthisMi->mv[0].as_int))
+//        {
+//            row_match_count++;
+//        }
+        cc_add_ref_mv_candidate(ptopleft,LAST_FRAME,&ccAv1->refmv_count,&row_match_count,&dummy_newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,4);
+
+    }
+    int stride = 8;
+    
+    for(int idx_row=-12,idx_col=-12;idx_row>=-20 || idx_col>=-20;)
+    {
+        stride = 8;
+        if((idx_row<=row_start)&&(idx_row>=-20))
+        {
+            int row = idx_row;
+            if(((block_y+row)>>2)>0)
+            {
+                MB_MODE_INFO* ptop = ccAv1->mi_grid_base[p4x4+(-1+(row>>2))*ccAv1->mi_grid_base_stride];
+                for(int i=0;i<block_size>>2;)
+                {
+                    int max_weight = row>-16?4:2;
+                    int weight =(block_size>>2)<=mi_size_wide[ptop->bsize]?AOMMIN(6,mi_size_high[ptop->bsize]):2;
+                    int len = AOMMIN(mi_size_wide[ptop->bsize],(block_size>>2));
+                    len =((block_size>=64)?AOMMAX(4, len):len);
+                    cc_add_ref_mv_candidate(ptop,LAST_FRAME,&ccAv1->refmv_count,&row_match_count,&dummy_newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,AOMMIN(max_weight,weight)*len);
+
+                    i+=len;
+                    if((block_size>>2<=mi_size_wide[ptop->bsize])&&(stride<mi_size_high[ptop->bsize]*4))
+                        stride =mi_size_high[ptop->bsize]*4;
+                    ptop=ccAv1->mi_grid_base[p4x4+(-1+(row>>2))*ccAv1->mi_grid_base_stride+i];
+                }
+            }
+        }
+        idx_row-=stride;
+        stride=8;
+        if((idx_col<=col_start)&&(idx_col>=-20))
+        {
+            int col = idx_col;
+            if(((block_x+col)>>2)>0)
+            {
+                MB_MODE_INFO* pleft = ccAv1->mi_grid_base[p4x4-1+(col>>2)];
+                for(int i=0;i<block_size>>2;)
+                {
+                    int max_weight = col>-16?4:2;
+                    int weight =(block_size>>2)<=mi_size_high[pleft->bsize]?AOMMIN(6,mi_size_wide[pleft->bsize]):2;
+                    int len = AOMMIN(mi_size_high[pleft->bsize],(block_size>>2));
+                    len =((block_size>=64)?AOMMAX(4, len):len);
+                    cc_add_ref_mv_candidate(pleft,LAST_FRAME,&ccAv1->refmv_count,&col_match_count,&dummy_newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,AOMMIN(max_weight,weight)*len);
+
+                    i+=len;
+                    if((block_size>>2<=mi_size_high[pleft->bsize])&&(stride<mi_size_wide[pleft->bsize]*4))
+                        stride =mi_size_wide[pleft->bsize]*4;
+                    pleft=ccAv1->mi_grid_base[p4x4-1+(col>>2)+i*ccAv1->mi_grid_base_stride];
+                }
+            }
+        }
+        idx_col-=stride;
+    }
+#if 0
+    for(int row=row_start;row>=-16;row-=stride)
+    {
+        if(((block_y+row)>>2)>0)
+        {
+            MB_MODE_INFO* ptop = ccAv1->mi_grid_base[p4x4+(-1+(row>>2))*ccAv1->mi_grid_base_stride];
+            for(int i=0;i<block_size>>2;)
+            {
+                int max_weight = row>-16?4:2;
+                cc_add_ref_mv_candidate(ptop,LAST_FRAME,&ccAv1->refmv_count,&row_match_count,&dummy_newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,AOMMIN(max_weight,mi_size_high[ptop->bsize])*AOMMIN(block_size>>2,mi_size_wide[ptop->bsize]));
+
+                i+=mi_size_wide[ptop->bsize];
+                if(stride<mi_size_high[ptop->bsize]*4)
+                    stride =mi_size_high[ptop->bsize]*4;
+
+//                ptop+=mi_size_wide[ptop->bsize];
+                ptop=ccAv1->mi_grid_base[p4x4+(-1+(row>>2))*ccAv1->mi_grid_base_stride+i];
+            }
+        }
+    }
+    stride = 8;
+    for(int col=col_start;col>=-16;col-=stride)
+    {
+        if(((block_x+col)>>2)>0)
+        {
+            MB_MODE_INFO* pleft = ccAv1->mi_grid_base[p4x4-1+(col>>2)];
+            for(int i=0;i<block_size>>2;)
+            {
+                int max_weight = col>-16?4:2;
+                cc_add_ref_mv_candidate(pleft,LAST_FRAME,&ccAv1->refmv_count,&col_match_count,&dummy_newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,AOMMIN(max_weight,mi_size_wide[pleft->bsize])*AOMMIN(block_size>>2,mi_size_high[pleft->bsize]));
+
+                i+=mi_size_high[pleft->bsize];
+                if(stride<mi_size_wide[pleft->bsize]*4)
+                    stride =mi_size_wide[pleft->bsize]*4;
+//                pleft+=ccAv1->mi_grid_base_stride*mi_size_high[pleft->bsize];
+                pleft=ccAv1->mi_grid_base[p4x4-1+(col>>2)+i*ccAv1->mi_grid_base_stride];
+            }
+        }
+    }
+#endif
+    uint8_t ref_match_count = (row_match_count > 0) + (col_match_count > 0);
+    
+    int ref_frame = 1;
+    mode_context[ref_frame]= 0;
+    switch (nearest_match) {
+      case 0:
+        if (ref_match_count >= 1) mode_context[ref_frame] |= 1;
+        if (ref_match_count == 1)
+          mode_context[ref_frame] |= (1 << REFMV_OFFSET);
+        else if (ref_match_count >= 2)
+          mode_context[ref_frame] |= (2 << REFMV_OFFSET);
+        break;
+      case 1:
+        mode_context[ref_frame] |= (newmv_count > 0) ? 2 : 3;
+        if (ref_match_count == 1)
+          mode_context[ref_frame] |= (3 << REFMV_OFFSET);
+        else if (ref_match_count >= 2)
+          mode_context[ref_frame] |= (4 << REFMV_OFFSET);
+        break;
+      case 2:
+      default:
+        if (newmv_count >= 1)
+          mode_context[ref_frame] |= 4;
+        else
+          mode_context[ref_frame] |= 5;
+
+        mode_context[ref_frame] |= (5 << REFMV_OFFSET);
+        break;
+    }
+    int len = nearest_refmv_count;
+    while (len > 0) {
+      int nr_len = 0;
+      for (int idx = 1; idx < len; ++idx) {
+        if (ccAv1->ref_mv_weight[idx - 1] < ccAv1->ref_mv_weight[idx]) {
+          const CANDIDATE_MV tmp_mv = ref_mv_stack[idx - 1];
+          const uint16_t tmp_ref_mv_weight = ccAv1->ref_mv_weight[idx - 1];
+          ref_mv_stack[idx - 1] = ref_mv_stack[idx];
+          ref_mv_stack[idx] = tmp_mv;
+          ccAv1->ref_mv_weight[idx - 1] = ccAv1->ref_mv_weight[idx];
+          ccAv1->ref_mv_weight[idx] = tmp_ref_mv_weight;
+          nr_len = idx;
+        }
+      }
+      len = nr_len;
+    }
+
+    len = ccAv1->refmv_count;
+    while (len > nearest_refmv_count) {
+      int nr_len = nearest_refmv_count;
+      for (int idx = nearest_refmv_count + 1; idx < len; ++idx) {
+        if (ccAv1->ref_mv_weight[idx - 1] < ccAv1->ref_mv_weight[idx]) {
+          const CANDIDATE_MV tmp_mv = ref_mv_stack[idx - 1];
+          const uint16_t tmp_ref_mv_weight = ccAv1->ref_mv_weight[idx - 1];
+          ref_mv_stack[idx - 1] = ref_mv_stack[idx];
+          ref_mv_stack[idx] = tmp_mv;
+          ccAv1->ref_mv_weight[idx - 1] = ccAv1->ref_mv_weight[idx];
+          ccAv1->ref_mv_weight[idx] = tmp_ref_mv_weight;
+          nr_len = idx;
+        }
+      }
+      len = nr_len;
+    }
+    for(int i =0;i<ccAv1->refmv_count;i++){
+        cc_clamp_mv_ref(&ref_mv_stack[i].this_mv.as_mv, ccAv1, block_x, block_y, block_size);
+    }
+    return mode_context[ref_frame];
+}
+
+void cc_update_txfm_context(ccAv1_s *ccAv1,int block_x,int block_y)
+{
+    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
+    MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
+
+    const TX_SIZE max_tx_size = max_txsize_rect_lookup[mbmi->bsize];
+    const int max_tx_wide = tx_size_wide[max_tx_size];
+    const int max_tx_high = tx_size_high[max_tx_size];
+
+    {
+        memset(&ccAv1->left_txfm_context_buffer[(block_y>>2)%16],max_tx_high,max_tx_high>>2);
+        memset(&ccAv1->above_contexts.txfm[0][(block_x>>2)],max_tx_wide,max_tx_wide>>2);
+    }
+}
+void cc_write_drl_idx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
+{
+    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
+    MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
+
+    const int new_mv = mbmi->mode == NEWMV || mbmi->mode == NEW_NEWMV;
+    if (new_mv) {
+      int idx;
+      for (idx = 0; idx < 2; ++idx) {
+        if (ccAv1->refmv_count > idx + 1) {
+          uint8_t drl_ctx = av1_drl_ctx(ccAv1->ref_mv_weight, idx);
+          aom_write_symbol(ccAv1->w, mbmi->ref_mv_idx != idx, ccAv1->tile_ctx->drl_cdf[drl_ctx],
+                           2);
+          if (mbmi->ref_mv_idx == idx) return;
+        }
+      }
+      return;
+    }
+    if (have_nearmv_in_inter_mode(mbmi->mode)) {
+      int idx;
+      // TODO(jingning): Temporary solution to compensate the NEARESTMV offset.
+      for (idx = 1; idx < 3; ++idx) {
+        if (ccAv1->refmv_count > idx + 1) {
+          uint8_t drl_ctx = av1_drl_ctx(ccAv1->ref_mv_weight, idx);
+          aom_write_symbol(ccAv1->w, mbmi->ref_mv_idx != (idx - 1),
+                           ccAv1->tile_ctx->drl_cdf[drl_ctx], 2);
+          if (mbmi->ref_mv_idx == (idx - 1)) return;
+        }
+      }
+      return;
+    }
+}
+
+void cc_av1_encode_mv(ccAv1_s *ccAv1,int block_x,int block_y,int block_size,MV *ref)
+{
+    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
+    MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
+    nmv_context *mvctx = &ccAv1->tile_ctx->nmvc;
+    int usehp = 0;
+
+    const MV diff = {mbmi->mv[0].as_mv.row - ref->row, mbmi->mv[0].as_mv.col - ref->col };
+    const MV_JOINT_TYPE j = cc_av1_get_mv_joint(&diff);
+    
+    aom_write_symbol(ccAv1->w, j, mvctx->joints_cdf, MV_JOINTS);
+    if (mv_joint_vertical(j))
+      encode_mv_component(ccAv1->w, diff.row, &mvctx->comps[0], usehp);
+
+    if (mv_joint_horizontal(j))
+      encode_mv_component(ccAv1->w, diff.col, &mvctx->comps[1], usehp);
+}
+void cc_clear_mv_ref(ccAv1_s *ccAv1)
+{
+    ccAv1->refmv_count=0;
+    memset(ccAv1->ref_mv_weight,0,sizeof(uint16_t)*MAX_REF_MV_STACK_SIZE);
+    memset(ccAv1->ref_mv_stack,0,sizeof(CANDIDATE_MV)*MAX_REF_MV_STACK_SIZE);
+}
+int cc_get_mv_rate(ccAv1_s *ccAv1,MV mv)
+{
+    int rate = 8;
+
+    if(ccAv1->refmv_count>0)
+    {
+        if((mv.col==ccAv1->ref_mv_stack[0].this_mv.as_mv.col)&&
+            (mv.row==ccAv1->ref_mv_stack[0].this_mv.as_mv.row))
+        {
+            rate = 1;
+        }
+        
+        for(int i=1;i<AOMMIN(ccAv1->refmv_count,4);i++)
+        {
+            if((mv.col==ccAv1->ref_mv_stack[i].this_mv.as_mv.col)&&
+                (mv.row==ccAv1->ref_mv_stack[i].this_mv.as_mv.row))
+            {
+                rate = i*2;
+                break;
+            }
+
+        }
+    }
+    return rate;
+}
+int findPredictMode(
+    ccAv1_s *ccAv1,
+    int block_x,
+    int block_y,
+    int block_size,
+    MV *mv,
+    PREDICTION_MODE *pmbmi_mode,
+    int8_t *pskip_txfm,
+    int8_t *ref_mv_idx
+)
+{
+    int plane=0,sad_threshold=2,need_half_pixel=1;
+    // check zero mv
+    unsigned char *src_buf =ccAv1->pCur_frame->frame[plane]+block_y*ccAv1->pCur_frame->stride[plane]+block_x;
+    unsigned char *ref_address =ccAv1->pRef_frame->frame[plane]+block_y*ccAv1->pRef_frame->stride[plane]+block_x;
+    int src_stride = ccAv1->pCur_frame->stride[plane];
+    int ref_stride = ccAv1->pRef_frame->stride[plane];
+    int rdmult = cc_compute_rd_mult_based_on_qindex(ccAv1);
+    MV mv0={0,0};
+    
+    float fsad0 = sad(src_buf, src_stride, ref_address, ref_stride,block_size,block_size);
+    
+    cc_get_ref_mode_ctx(ccAv1,block_x,block_y,block_size);
+    
+    int rate0 = cc_get_mv_rate(ccAv1,mv0);
+    int rdbest = RDCOST(rdmult, rate0, fsad0);
+
+//    if((fsad0/(block_size*block_size))<sad_threshold)
+//    {
+//        mv->col=mv->row=0;
+//        need_half_pixel=0;
+//    }
+//    else
+    {
+        MV mv_off1[8]={
+            {-2,0},{-1,1},{0,2},{1,1},{2,0},{1,-1},{0,-2},{-1,-1}
+        };
+        MV mv_off2[4]={
+            {-1,0},{0,1},{1,0},{0,-1}
+        };
+        int start_x=0,start_y=0;
+        float sads_t;
+        int dirs=0,cand=0;
+        MV *pMV,start_mv[3];
+        
+        mv->col=mv->row=0;
+        start_mv[0].col = mv->col;
+        start_mv[0].row = mv->row;
+
+        do
+        {
+            int needStep2=1;
+            for(int step=0;step<2 ;step++)
+            {
+                if(step==0)
+                {
+                    dirs=8;
+                    pMV=mv_off1;
+                }
+                else
+                {
+                    dirs=4;
+                    pMV=mv_off2;
+                    if(needStep2==0)
+                        break;
+                }
+                for(int d=0;d<dirs;d++)
+                {
+                    MV mv_off = pMV[d];
+                    MV newMv = {start_mv[step].row+mv_off.row,start_mv[step].col+mv_off.col};
+                    
+                    newMv.col = CLIP(newMv.col, -16, 16);
+                    newMv.row = CLIP(newMv.row, -16, 16);
+                    sads_t=sad(src_buf,
+                                 src_stride,
+                                 ref_address+newMv.row*ref_stride+newMv.col,
+                                 ref_stride,block_size,block_size);
+                    
+                    int rate = cc_get_mv_rate(ccAv1,newMv);
+                    int rd = RDCOST(rdmult, rate, sads_t);
+
+//                    if(rd<rdbest)
+                    if(sads_t<fsad0)
+                    {
+                        start_mv[step+1].col = newMv.col;
+                        start_mv[step+1].row = newMv.row;
+                        rdbest = rd;
+                        fsad0 = sads_t;
+                        mv->col = start_mv[step+1].col;
+                        mv->row = start_mv[step+1].row;
+//                        needStep2 = 1;
+                    }
+                }
+            }
+            if(cand<ccAv1->refmv_count)
+            {
+                start_mv[0].col = ccAv1->ref_mv_stack[cand].this_mv.as_mv.col>>3;
+                start_mv[0].row = ccAv1->ref_mv_stack[cand].this_mv.as_mv.row>>3;
+            }
+            else
+                break;
+            cand++;
+//            break;
+        }while(cand<=AOMMIN(3,ccAv1->refmv_count));
+    }
+    mv->col*=8;
+    mv->row*=8;
+    cc_clamp_mv_ref(mv, ccAv1, block_x, block_y, block_size);
+    if((mv->col!=0)&&(mv->row!=0))
+        printf("");
+
+    // half pixel search
+    if(need_half_pixel)
+    {
+        MV start_mv,best_mv;
+        start_mv.col = best_mv.col = mv->col;
+        start_mv.row = best_mv.row = mv->row;
+
+        MV mv_off2[4]={
+            {-1,0},{0,1},{1,0},{0,-1}
+        };
+        int W=block_size,H=block_size,sse,sum,err[5];
+
+        variance(ref_address+(start_mv.row>>3)*ref_stride+(start_mv.col>>3), ref_stride, src_buf, src_stride, W, H, &sse, &sum);
+        int besterr = sse - (uint32_t)(((int64_t)sum * sum) / (W * H));
+
+        for(int step=4;step>1;step>>=1)
+        {
+            for(int d=0;d<5;d++)
+            {
+                MV mv_off;
+                uint16_t fdata3[(H + 1) * W];
+                uint8_t temp2[H * W];
+                
+                if(d<4){
+                    mv_off = mv_off2[d];
+                }else{
+                    mv_off.row = err[0]<err[2]?mv_off2[0].row:mv_off2[2].row;
+                    mv_off.col = err[1]<err[3]?mv_off2[1].col:mv_off2[3].col;
+
+                }
+                int xoffset=(start_mv.col+mv_off.col*step)&7;
+                int yoffset=(start_mv.row+mv_off.row*step)&7;
+                                                                                          
+                aom_var_filter_block2d_bil_first_pass_c(ref_address+((start_mv.row+mv_off.row*step)>>3)*ref_stride+((start_mv.col+mv_off.col*step)>>3),
+                                                        fdata3, ref_stride, 1, H + 1, W,
+                                                        bilinear_filters_2t[xoffset]);
+                aom_var_filter_block2d_bil_second_pass_c(fdata3, temp2, W, W, H, W,
+                                                         bilinear_filters_2t[yoffset]);
+                
+                variance(temp2, W, src_buf, src_stride, W, H, &sse, &sum);
+                err[d] = sse - (uint32_t)(((int64_t)sum * sum) / (W * H));
+                
+                if(err[d]<besterr)
+                {
+                    best_mv.col = start_mv.col+mv_off.col*step;
+                    best_mv.row = start_mv.row+mv_off.row*step;
+                    besterr = err[d];
+                }
+            }
+            start_mv.col = best_mv.col;
+            start_mv.row = best_mv.row;
+        }
+        mv->col =best_mv.col;
+        mv->row =best_mv.row;
+    }
+    cc_clamp_mv_ref(mv, ccAv1, block_x, block_y, block_size);
+    
+
+    if(0)
+    {
+        int s = (rand()%16)-8;
+        mv->col = (s>>1)<<1;//CLIP(s,0-block_x,ccAv1->width-block_x-block_size);
+        s = (rand()%16)-8;
+        mv->row = (s>>1)<<1;//CLIP(s,0-block_y,ccAv1->height-block_y-block_size);
+    }
+
+    *pmbmi_mode = NEWMV;
+
+//    if(ccAv1->refmv_count>0)
+    {
+        if((mv->col==ccAv1->ref_mv_stack[0].this_mv.as_mv.col)&&
+            (mv->row==ccAv1->ref_mv_stack[0].this_mv.as_mv.row))
+        {
+            *pmbmi_mode=NEARESTMV;
+        }
+        
+        for(int i=1;i<AOMMIN(ccAv1->refmv_count,3);i++)
+        {
+            if((mv->col==ccAv1->ref_mv_stack[i].this_mv.as_mv.col)&&
+                (mv->row==ccAv1->ref_mv_stack[i].this_mv.as_mv.row))
+            {
+                *pmbmi_mode=NEARMV;
+                *ref_mv_idx = i-1;
+                break;
+            }
+
+        }
+    }
+
+//    if((mv->col==0)&&(mv->row==0))
+//    {
+//        *pmbmi_mode=GLOBALMV;
+//    }
+//    *pskip_txfm = 0;
+    return 0;
+}
+void read_inter_encode_info(
+    ccAv1_s *ccAv1,
+    int block_size,
+    int *skip_mode,
+    PREDICTION_MODE *mbmi_mode,
+    UV_PREDICTION_MODE *mbmi_uv_mode,
+    int8_t *skip_txfm,
+    int *is_inter,
+    MV *mv,
+    uint8_t *ref_mv_idx,
+    PALETTE_MODE_INFO *palette_mode_info_t,
+    FILE *fp,
+    FILE *fp_colormap)
+{
+    fread(skip_mode,1,sizeof(int),fp);
+    fread(mbmi_mode,1,1,fp);
+    fread(mbmi_uv_mode,1,1,fp);
+    fread(skip_txfm,1,sizeof(int8_t),fp);
+    fread(is_inter,1,sizeof(int),fp);
+    fread(&(mv->col),1,sizeof(int16_t),fp);
+    fread(&(mv->row),1,sizeof(int16_t),fp);
+    fread(ref_mv_idx,1,sizeof(uint8_t),fp);
+    if(!(*is_inter)){
+        for(int i=0;i<2;i++){
+            fread(&(palette_mode_info_t->palette_size[i]),1,sizeof(uint8_t),fp);
+        }
+        for(int j=0;j<PALETTE_MAX_SIZE*3;j++)
+        {
+            fread(&(palette_mode_info_t->palette_colors[j]),1,sizeof(uint16_t),fp);
+        }
+        for(int i=0;i<2;i++){
+            if(palette_mode_info_t->palette_size[i]>0)
+            {
+                for(int k=0;k<(block_size>>(i>0))*(block_size>>(i>0));k++)
+                    fread(&ccAv1->color_index_map[i][k],1,sizeof(uint8_t),fp_colormap);
+            }
+        }
+
+    }
+
+}
+int inter_prediction(
+    int block_x,
+    int block_y,
+    int block_size,
+    ccAv1_s *ccAv1
+)
+{
+    int err = 0;
+    int num_planes=3;
+    int ref_stride;
+    int dst_stride;
+    int n_top_px=0;
+    int n_left_px=0;
+    BLOCK_SIZE bsize =subsize_lookup[0][(int)(log2(block_size>>2))];
+    TX_SIZE tx_size = AOMMIN(TX_64X64, max_txsize_lookup[bsize]);
+    const int txwpx = tx_size_wide[tx_size];
+    const int txhpx = tx_size_high[tx_size];
+    int sbcounter =ccAv1->pccAv1_SB->sb_y*ccAv1->SB_width+ccAv1->pccAv1_SB->sb_x;
+    int skip_mode,is_inter=1;
+
+//    printf("mb: %d,%d\n",block_x>>2,block_y>>2);
+
+    if((block_x==48)&&(block_y==32))
+        printf("");
+    if((block_x==66*4)&&(block_y==26*4))
+        printf("");
+    if((block_x==40*4)&&(block_y==46*4))
+        printf("");
+
+    if(enc_dec_debug!=NULL)
+    {
+        fprintf(enc_dec_debug,"mb: %d,%d\n",block_x,block_y);
+        fflush(enc_dec_debug);
+    }
+
+//    int p4x4=((block_x+ccAv1->pccAv1_SB->sb_x)>>2)+((block_y+ccAv1->pccAv1_SB->sb_y)>>2)*ccAv1->mi_grid_base_stride;
+    for(int j1=0;j1<block_size;j1+=txhpx){
+        for(int i1=0;i1<block_size;i1+=txwpx){
+            
+            int p4x4=((block_x+i1)>>2)+((block_y+j1)>>2)*ccAv1->mi_grid_base_stride;
+            MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
+            int8_t skip_txfm=0;
+            cc_clear_mv_ref(ccAv1);
+            
+
+            for(int j=0;j<txwpx>>2;j++)
+            {
+                if(((block_y+j1)>>2)>0){
+                    if(ccAv1->mi_grid_base[p4x4+j-ccAv1->mi_grid_base_stride]->current_qindex!=0){
+                        n_top_px+=4;
+                    }
+                }
+            }
+            for(int j=0;j<txhpx>>2;j++)
+            {
+                if(((block_x+i1)>>2)>0){
+                    if(ccAv1->mi_grid_base[p4x4+j*ccAv1->mi_grid_base_stride-1]->current_qindex!=0){
+                        n_left_px+=4;
+                    }
+                }
+            }
+            PREDICTION_MODE mbmi_mode=NEWMV;
+            UV_PREDICTION_MODE mbmi_uv_mode=0;
+            MV mv={0,0};
+            uint8_t ref_mv_idx=0;
+            PALETTE_MODE_INFO palette_mode_info_t={0};
+            
+            if(ccAv1->encoding_stage == 1)
+            {
+#if (DEBUG_MODE==2)
+                if(debugData!=NULL){
+                    read_inter_encode_info(ccAv1,block_size,&skip_mode,&mbmi_mode, &mbmi_uv_mode,&skip_txfm,&is_inter,&mv,&ref_mv_idx,
+                        &palette_mode_info_t,debugData,debugData_colormap);
+                }
+#endif
+#if (DEBUG_MODE==1)
+                if(debugData_spec!=NULL)
+                {
+                    read_inter_encode_info(ccAv1,block_size,&skip_mode,&mbmi_mode, &mbmi_uv_mode,&skip_txfm,&is_inter,&mv,&ref_mv_idx,
+                        &palette_mode_info_t,debugData_spec,debugData_colormap_spec);
+                }
+#endif
+            }
+
+            if(!is_inter){
+                for(int i=0;i<2;i++){
+                    if(palette_mode_info_t.palette_size[i]>0)
+                    {
+                        mbmi->palette_mode_info = palette_mode_info_t;
+                        cc_palette_tokenize_map(ccAv1,block_x,block_y,(block_size>>(i>0)), i);
+                    }
+                }
+
+            }
+
+#if (DEBUG_MODE==3)
+            int ref_mv_idx_1 = 0;
+            MV mv_1={0,0};
+            PREDICTION_MODE mbmi_mode1=NEWMV;
+            if((block_x==24)&&(block_y==24)&&(block_size==8)&&(ccAv1->current_frame.frame_number==2))
+                printf("");
+            if((block_x==48)&&(block_y==32)&&(block_size==8)&&(ccAv1->current_frame.frame_number==1))
+                printf("");
+            if(ccAv1->encoding_stage == 1)
+                printf("");
+            if(is_inter==1)
+            {
+                findPredictMode(ccAv1,block_x+i1,block_y+j1,block_size,&mv_1,&mbmi_mode1,&skip_txfm,&ref_mv_idx_1);
+#if 1
+//                mv.row = CLIP(mv_1.row,-8*8,8*8);
+//                mv.col = CLIP(mv_1.col,-8*8,8*8);
+                mv.row = mv_1.row;
+                mv.col = mv_1.col;
+                ref_mv_idx = ref_mv_idx_1;
+                mbmi_mode = mbmi_mode1;
+#else
+                if((mv_1.row!=mv.row)||(mv_1.col!=mv.col)||(ref_mv_idx_1!=ref_mv_idx)||(mbmi_mode1!=mbmi_mode))
+                {
+                    printf("");
+                    mv_1.row = 0;
+                    mv_1.col = 0;
+                    ref_mv_idx_1 = 0;
+                    findPredictMode(ccAv1,block_x+i1,block_y+j1,block_size,&mv_1,&mbmi_mode1,&skip_txfm,&ref_mv_idx_1);
+                }
+#endif
+            }
+#endif
+            if((enc_dec_debug!=NULL)&&(is_inter))
+            {
+                fprintf(enc_dec_debug,"mbmi size: %d\n",bsize);
+                fprintf(enc_dec_debug,"mbmi_mode: %d\n",mbmi_mode);
+                fprintf(enc_dec_debug,"ref_mv_idx: %d\n",ref_mv_idx);
+
+                fflush(enc_dec_debug);
+            }
+
+            for(int j=0;j<txhpx>>2;j++)
+                for(int i=0;i<txwpx>>2;i++)
+                {
+                    int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
+                    ccAv1->mi_grid_base[idx]->mode =mbmi_mode;
+                    ccAv1->mi_grid_base[idx]->uv_mode =mbmi_uv_mode;
+                    ccAv1->mi_grid_base[idx]->skip_txfm =skip_txfm;
+                    ccAv1->mi_grid_base[idx]->bsize =bsize;
+                    ccAv1->mi_grid_base[idx]->tx_size =tx_size;
+                    ccAv1->mi_grid_base[idx]->ref_frame[0]=is_inter?LAST_FRAME:INTRA_FRAME;
+                    ccAv1->mi_grid_base[idx]->ref_mv_idx =ref_mv_idx;
+                    ccAv1->mi_grid_base[idx]->mv[0].as_mv.col =mv.col;
+                    ccAv1->mi_grid_base[idx]->mv[0].as_mv.row =mv.row;
+                    ccAv1->mi_grid_base[idx]->palette_mode_info =  palette_mode_info_t;
+
+                }
+//            int is_inter = ccAv1->mi_grid_base[p4x4]->ref_frame[0]>INTRA_FRAME;
+            cc_write_skip_mode(ccAv1,block_x,block_y);
+            int skip =
+                mbmi->skip_mode ? 1 : cc_write_skip(ccAv1,block_x,block_y);
+//            cc_write_cdef(ccAv1,block_x,block_y);
+            cc_write_delta_q_params(ccAv1,block_x,block_y);
+//            cc_write_intra_prediction_modes(ccAv1,block_x,block_y,block_size);
+//            cc_write_filter_intra_mode_info(ccAv1,block_x,block_y,block_size);
+            if (!mbmi->skip_mode)
+                cc_write_is_inter(ccAv1,block_x,block_y,is_inter);
+            if(is_inter)
+            {
+                memset(ccAv1->neighbors_ref_counts,0,sizeof(uint8_t)*REF_FRAMES);
+                if(((block_y+j1)>>2)>0)
+                {
+                    if(ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride]->ref_frame[0]>INTRA_FRAME){
+                        ccAv1->neighbors_ref_counts[ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride]->ref_frame[0]]++;
+                    }
+                }
+                if(((block_x+i1)>>2)>0)
+                {
+                    if(ccAv1->mi_grid_base[p4x4-1]->ref_frame[0]>INTRA_FRAME){
+                        ccAv1->neighbors_ref_counts[ccAv1->mi_grid_base[p4x4-1]->ref_frame[0]]++;
+                    }
+                }
+                cc_write_ref_frames(ccAv1,block_x,block_y,block_size);
+                
+                if((block_x==512)&&(block_y==480)&&(ccAv1->frame_number==47))
+                    printf("");
+                int16_t mode_ctx = cc_get_ref_mode_ctx(ccAv1,block_x,block_y,block_size);
+
+                mbmi->mv[0].as_mv.col=mv.col;
+                mbmi->mv[0].as_mv.row=mv.row;
+
+                cc_write_inter_mode(ccAv1,block_x,block_y,block_size, mode_ctx);
+
+                if ((mbmi_mode == NEWMV)|| have_nearmv_in_inter_mode(mbmi_mode))
+                {
+                    cc_write_drl_idx(ccAv1,block_x,block_y,block_size);
+                }
+                if (mbmi_mode == NEWMV)
+                {
+                    int_mv ref_mv = ccAv1->ref_mv_stack[ref_mv_idx].this_mv;
+                    
+                    cc_av1_encode_mv(ccAv1,block_x,block_y,block_size,&ref_mv.as_mv);
+                }
+            }
+            else
+            {
+                cc_write_intra_prediction_modes_inter(ccAv1,block_x,block_y,block_size);
+            }
+//            continue;//wangkai debug
+            if(!is_inter)
+            for (int plane = 0; plane < 2; ++plane)
+            {
+                int pixel_offset =ccAv1->pccAv1_SB->pixel_offset[plane];
+                int block_y_pixel =((block_y+j1)>>(plane>0));
+                int block_x_pixel =((block_x+i1)>>(plane>0));
+                unsigned char *pYUV =ccAv1->pRecon_frame->frame[plane];
+                unsigned char *pblock =pYUV+block_y_pixel*ccAv1->pRecon_frame->stride[plane]+block_x_pixel;
+                dst_stride = ref_stride =ccAv1->pRecon_frame->stride[plane];
+                
+
+                if(mbmi->palette_mode_info.palette_size[plane>0]>0){
+                    MapCdf map_pb_cdf = plane ? ccAv1->tile_ctx->palette_uv_color_index_cdf
+                                              : ccAv1->tile_ctx->palette_y_color_index_cdf;
+                    TokenExtra *tok = ccAv1->color_token[plane];
+                    
+                    pack_map_tokens(ccAv1->w, &tok, mbmi->palette_mode_info.palette_size[plane>0],(block_size>>(plane>0)) * (block_size>>(plane>0)), map_pb_cdf);
+
+                }
+            }
+            for (int plane = 0; plane < num_planes; ++plane)
+            {
+                int pixel_offset =ccAv1->pccAv1_SB->pixel_offset[plane];
+                int block_y_pixel =((block_y+j1)>>(plane>0));
+                int block_x_pixel =((block_x+i1)>>(plane>0));
+                unsigned char *pYUV =ccAv1->pRecon_frame->frame[plane];
+                unsigned char *pblock =pYUV+block_y_pixel*ccAv1->pRecon_frame->stride[plane]+block_x_pixel;
+                dst_stride = ref_stride =ccAv1->pRecon_frame->stride[plane];
+                
+                if (plane>0){
+                    tx_size = max_txsize_rect_lookup[ss_size_lookup[bsize][plane>0][plane>0]];
+                }
+
+                
+                if(is_inter)
+                {
+                    uint8_t *src;
+                    int src_stride;
+                    SubpelParams subpel_params;
+                    InterPredParams inter_pred_params;
+                    struct buf_2d pre_buf;
+                    struct scale_factors sf={16384,16384,1024,1024};
+                    int_interpfilters interp_filters={0};
+                    
+                    pre_buf.width = ccAv1->pRef_frame->width[plane];
+                    pre_buf.height = ccAv1->pRef_frame->height[plane];
+                    pre_buf.stride = ccAv1->pRef_frame->stride[plane];
+                    pre_buf.buf = ccAv1->pRef_frame->frame[plane];
+                    pre_buf.buf0 = ccAv1->pRef_frame->frame[plane];
+                    
+                    av1_init_inter_params(&inter_pred_params, txhpx>>(plane>0), txwpx>>(plane>0), block_y_pixel, block_x_pixel,
+                                          (plane>0), (plane>0), 8,
+                                          0, 0, &sf, &pre_buf,
+                                          interp_filters);
+                    inter_pred_params.conv_params = get_conv_params_no_round(
+                        0, plane, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+
+//                    MV  const src_mv={0,0};
+//                    uint8_t **mc_buf=NULL;
+                    
+                    enc_calc_subpel_params(&mbmi->mv[0].as_mv, &inter_pred_params, &src, &subpel_params, &src_stride);
+
+                    av1_make_inter_predictor(src, src_stride, pblock, dst_stride,
+                                             &inter_pred_params, &subpel_params);
+                    
+                    if(skip_txfm)
+                    {
+                        if (plane==0)
+                            cc_update_txfm_context(ccAv1,block_x,block_y);
+                        {
+                            memset(ccAv1->above_contexts.entropy[plane][0]+(block_x>>(2+(plane>0))),0,tx_size_wide_unit[tx_size]);
+                            memset(&(ccAv1->left_entropy_context[plane][(block_y>>(2+(plane>0)))%(16>>(plane>0))]),0,tx_size_high_unit[tx_size]);
+                        }
+//                        ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][(int)(pixel_offset/16)] =0;
+
+                        continue;
+                    }
+                }
+                else
+                {
+                    if(mbmi->palette_mode_info.palette_size[plane>0]>0){
+                        intra_palette_prediction(ccAv1,block_x,block_y,block_size>>(plane>0),plane,pblock,dst_stride);
+
+                    }
+                    else{
+
+                    build_intra_predictors(pblock,ref_stride,pblock,dst_stride,
+                                           DC_PRED,0,FILTER_INTRA_MODES,tx_size,1,n_top_px>>(plane>0),-1,n_left_px>>(plane>0),-1,0);
+                    }
+                }
+
+                
+                int16_t src_diff[4096],diff_stride=64;
+                const BitDepthInfo bd_info={8,0};
+                int tx1d_height = txhpx>>(plane>0);
+                int tx1d_width = txwpx>>(plane>0);
+                unsigned char *src =ccAv1->pCur_frame->frame[plane]+block_y_pixel*ccAv1->pCur_frame->stride[plane]+block_x_pixel;
+                int src_stride =ccAv1->pCur_frame->stride[plane];
+                
+                av1_subtract_block(bd_info, tx1d_height, tx1d_width, src_diff, diff_stride,
+                                   src, src_stride, pblock, dst_stride);
+                
+                if(0)
+                {
+                    const int txw = tx1d_width;
+                    const int txh = tx1d_height;
+
+                    for(int j=0;j<txh;j++)
+                    {
+                        for(int i=0;i<txw;i++)
+                        {
+                            fprintf(dumpData,"%5d-%5d=%5d,",src[j*src_stride+i],pblock[j*dst_stride+i], src_diff[j*diff_stride+i]);
+                        }
+                        fprintf(dumpData,"\n");
+                    }
+                    fflush(dumpData);
+                }
+                TX_TYPE tx_type = DCT_DCT;
+                TxfmParam txfm_param;
+                QUANT_PARAM quant_param;
+                
+                txfm_param.tx_type = tx_type;
+                txfm_param.tx_size = tx_size;
+                txfm_param.lossless = 0;
+                txfm_param.tx_set_type =   av1_get_ext_tx_set_type(tx_size, is_inter, false);
+                txfm_param.bd = 8;
+                txfm_param.is_hbd = 0;
+
+                av1_setup_quant(tx_size, 0, 1,0, &quant_param);
+
+                tran_low_t *const coeff = ccAv1->coeff_buffer_base[sbcounter].tcoeff[plane] + pixel_offset;
+
+                
+                if(plane == 0)
+                {
+                    if(is_inter)
+                        cc_write_tx_size_vartx(ccAv1,block_x,block_y,block_size);
+                    else
+                        cc_write_selected_tx_size(ccAv1,block_x,block_y,block_size);
+
+                    cc_update_txfm_context(ccAv1,block_x,block_y);
+
+                }
+                av1_fwd_txfm(src_diff, coeff, diff_stride, &txfm_param);
+                
+                const SCAN_ORDER *const scan_order =
+                    get_scan(txfm_param.tx_size, txfm_param.tx_type);
+
+                tran_low_t qcoeff[4096];
+                tran_low_t dqcoeff[4096];
+                uint16_t *const eob = ccAv1->coeff_buffer_base[sbcounter].eobs[plane] + (int)(pixel_offset/16);
+                const int n_coeffs = av1_get_max_eob(txfm_param.tx_size);
+                struct macroblock_plane p[3];
+                int qindex = mbmi->current_qindex;
+
+                cc_set_q_index(&(ccAv1->enc_quant_dequant_params),qindex,p);
+                
+                quant_func_list[quant_param.xform_quant_idx](
+                    coeff, n_coeffs, p, qcoeff, dqcoeff, eob, scan_order, &quant_param);
+                
+                if(0)
+                {
+                    const int txw = tx_size_wide[tx_size];
+                    const int txh = tx_size_high[tx_size];
+
+                    for(int j=0;j<txh;j++)
+                    {
+                        for(int i=0;i<txw;i++)
+                        {
+                            fprintf(dumpData,"%5d,",coeff[j*txw+i]);
+                        }
+                        fprintf(dumpData,"\n");
+                    }
+                    fflush(dumpData);
+                }
+
+                memcpy(coeff,qcoeff,sizeof(tran_low_t)*4096);
+                
+
+                TxfmParam itxfm_param;
+                itxfm_param.tx_type = tx_type;
+                itxfm_param.tx_size = tx_size;
+                itxfm_param.eob = eob;
+                itxfm_param.lossless = 0;
+                itxfm_param.bd = 8;
+                itxfm_param.is_hbd = 0;
+                itxfm_param.tx_set_type = av1_get_ext_tx_set_type(itxfm_param.tx_size, false, 0);
+
+                av1_inv_txfm_add(dqcoeff, pblock,dst_stride, &itxfm_param);
+                
+        //        p->eobs[block] = eob;
+//                ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][(int)(pixel_offset/16)] = av1_get_txb_entropy_context(qcoeff, scan_order, *eob);
+                TXB_CTX txb_ctx;
+                BLOCK_SIZE plane_bsize = get_plane_block_size(bsize, plane>0, plane>0);
+                get_txb_ctx(plane_bsize, tx_size, plane,
+                            ccAv1->above_contexts.entropy[plane][0]+(block_x>>(2+(plane>0))),
+                            &(ccAv1->left_entropy_context[plane][(block_y>>(2+(plane>0)))%(16>>(plane>0))]) , &txb_ctx);
+                ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][(int)(pixel_offset/16)] =(txb_ctx.txb_skip_ctx|txb_ctx.dc_sign_ctx << DC_SIGN_CTX_SHIFT);
+                
+//                TX_SIZE txsize_ctx = get_txsize_entropy_ctx(tx_size);
+//                update_cdf(ccAv1->tile_ctx->txb_skip_cdf[txsize_ctx][txb_ctx.txb_skip_ctx],
+//                           *eob == 0, 2);
+
+                if(1)
+                {
+                    int start = aom_tell_size(ccAv1->w);
+                    cc_write_coeffs_txb(ccAv1, block_y+j1, block_x+i1, plane,
+                                       0, tx_size);
+                }
+
+                if(0){
+                    for(int j=0;j<tx1d_height;j++){
+                        for(int i=0;i<tx1d_width;i++){
+                            pblock[j*dst_stride+i]=src[j*src_stride+i];
+                        }
+                    }
+                }
+
+                {
+                    uint8_t cul_level = av1_get_txb_entropy_context(qcoeff, scan_order, *eob);
+                    memset(ccAv1->above_contexts.entropy[plane][0]+(block_x>>(2+(plane>0))),cul_level,tx_size_wide_unit[tx_size]);
+                    memset(&(ccAv1->left_entropy_context[plane][(block_y>>(2+(plane>0)))%(16>>(plane>0))]),cul_level,tx_size_high_unit[tx_size]);
+                }
+
+            }
+//            pixel_offset+=txwpx*txhpx;
+        }
+    }
+    return err;
+}

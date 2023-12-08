@@ -7,7 +7,81 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		8310CF892AAC058200E3C8DA /* main.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310CF882AAC058200E3C8DA /* main.c */; };
+		8310CF9B2AAC05FE00E3C8DA /* cc_video_inter_prediction.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310CF8F2AAC05FE00E3C8DA /* cc_video_inter_prediction.c */; };
+		8310CF9C2AAC05FE00E3C8DA /* cc_video_intra_prediction.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310CF932AAC05FE00E3C8DA /* cc_video_intra_prediction.c */; };
+		8310CF9D2AAC05FE00E3C8DA /* cc_write_bitstream.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310CF942AAC05FE00E3C8DA /* cc_write_bitstream.c */; };
+		8310CF9E2AAC05FE00E3C8DA /* cc_video_frame.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310CF952AAC05FE00E3C8DA /* cc_video_frame.c */; };
+		8310CF9F2AAC05FE00E3C8DA /* cc_video_enc.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310CF962AAC05FE00E3C8DA /* cc_video_enc.c */; };
+		8310CFA02AAC05FE00E3C8DA /* cc_bitrate_control.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310CF972AAC05FE00E3C8DA /* cc_bitrate_control.c */; };
+		8310D0982AAC796200E3C8DA /* quant_common.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0972AAC796200E3C8DA /* quant_common.c */; };
+		8310D09A2AAC79E300E3C8DA /* avg.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0992AAC79E300E3C8DA /* avg.c */; };
+		8310D09C2AAC7A0300E3C8DA /* aom_mem.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D09B2AAC7A0300E3C8DA /* aom_mem.c */; };
+		8310D09E2AAC7A3E00E3C8DA /* loopfilter.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D09D2AAC7A3E00E3C8DA /* loopfilter.c */; };
+		8310D0A02AAC7A6900E3C8DA /* bitwriter.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D09F2AAC7A6900E3C8DA /* bitwriter.c */; };
+		8310D0A22AAC7A8800E3C8DA /* aom_integer.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0A12AAC7A8800E3C8DA /* aom_integer.c */; };
+		8310D0A42AAC7AA400E3C8DA /* variance.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0A32AAC7AA400E3C8DA /* variance.c */; };
+		8310D0A62AAC7AC000E3C8DA /* bitwriter_buffer.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0A52AAC7AC000E3C8DA /* bitwriter_buffer.c */; };
+		8310D0A92AAC7AF600E3C8DA /* args.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0A72AAC7AF600E3C8DA /* args.c */; };
+		8310D0AA2AAC7AF600E3C8DA /* args_helper.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0A82AAC7AF600E3C8DA /* args_helper.c */; };
+		8310D0AC2AAC7B1300E3C8DA /* alloccommon.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0AB2AAC7B1300E3C8DA /* alloccommon.c */; };
+		8310D0AE2AAC7B8700E3C8DA /* yv12config.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0AD2AAC7B8700E3C8DA /* yv12config.c */; };
+		8310D0B02AAC8DD600E3C8DA /* aom_codec.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0AF2AAC8DD600E3C8DA /* aom_codec.c */; };
+		8310D0B22AAC8EB000E3C8DA /* av1_quantize.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0B12AAC8EB000E3C8DA /* av1_quantize.c */; };
+		8310D0B42AAC8F2A00E3C8DA /* quantize.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0B32AAC8F2A00E3C8DA /* quantize.c */; };
+		8310D0B62AAC8F8C00E3C8DA /* rd.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0B52AAC8F8C00E3C8DA /* rd.c */; };
+		8310D0B82AAC900800E3C8DA /* encodemv.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0B72AAC900800E3C8DA /* encodemv.c */; };
+		8310D0BA2AAC904000E3C8DA /* ratectrl.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0B92AAC904000E3C8DA /* ratectrl.c */; };
+		8310D0BC2AAC906900E3C8DA /* cost.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0BB2AAC906900E3C8DA /* cost.c */; };
+		8310D0BE2AAC915200E3C8DA /* intra_mode_search.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0BD2AAC915200E3C8DA /* intra_mode_search.c */; };
+		8310D0C02AAC925000E3C8DA /* blockd.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0BF2AAC925000E3C8DA /* blockd.c */; };
+		8310D0C22AAC927200E3C8DA /* tokenize.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0C12AAC927200E3C8DA /* tokenize.c */; };
+		8310D0C42AAC92B900E3C8DA /* aq_cyclicrefresh.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0C32AAC92B900E3C8DA /* aq_cyclicrefresh.c */; };
+		8310D0C62AAC92F900E3C8DA /* encodemb.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0C52AAC92F900E3C8DA /* encodemb.c */; };
+		8310D0C92AAC968900E3C8DA /* subtract.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0C82AAC968900E3C8DA /* subtract.c */; };
+		8310D0CB2AAC96F100E3C8DA /* txb_common.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0CA2AAC96F100E3C8DA /* txb_common.c */; };
+		8310D0CD2AAC976D00E3C8DA /* hybrid_fwd_txfm.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0CC2AAC976D00E3C8DA /* hybrid_fwd_txfm.c */; };
+		8310D0CF2AAC97F900E3C8DA /* encodetxb.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0CE2AAC97F900E3C8DA /* encodetxb.c */; };
+		8310D0D12AAC984000E3C8DA /* pred_common.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0D02AAC984000E3C8DA /* pred_common.c */; };
+		8310D0D32AAC988C00E3C8DA /* palette.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0D22AAC988C00E3C8DA /* palette.c */; };
+		8310D0D72AAC999F00E3C8DA /* encode_strategy.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0D62AAC999F00E3C8DA /* encode_strategy.c */; };
+		8310D0D92AAC9A4B00E3C8DA /* idct.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0D82AAC9A4B00E3C8DA /* idct.c */; };
+		8310D0DB2AAC9AD900E3C8DA /* entropymode.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0DA2AAC9AD900E3C8DA /* entropymode.c */; };
+		8310D0DD2AAC9C5E00E3C8DA /* reconinter.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0DC2AAC9C5E00E3C8DA /* reconinter.c */; };
+		8310D0DF2AAC9DCB00E3C8DA /* convolve.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0DE2AAC9DCB00E3C8DA /* convolve.c */; };
+		8310D0E12AAC9E0600E3C8DA /* aom_convolve.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0E02AAC9E0600E3C8DA /* aom_convolve.c */; };
+		8310D0E32AAC9EA000E3C8DA /* timing.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0E22AAC9EA000E3C8DA /* timing.c */; };
+		8310D0E52AAC9F3700E3C8DA /* bitstream.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0E42AAC9F3700E3C8DA /* bitstream.c */; };
+		8310D0E72AAC9F8200E3C8DA /* binary_codes_writer.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0E62AAC9F8200E3C8DA /* binary_codes_writer.c */; };
+		8310D0E92AACA0DC00E3C8DA /* tx_search.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0E82AACA0DC00E3C8DA /* tx_search.c */; };
+		8310D0EB2AACA12C00E3C8DA /* blk_sse_sum.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0EA2AACA12C00E3C8DA /* blk_sse_sum.c */; };
+		8310D0ED2AACA14D00E3C8DA /* sse.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0EC2AACA14D00E3C8DA /* sse.c */; };
+		8310D0EF2AACA19200E3C8DA /* sum_squares.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0EE2AACA19200E3C8DA /* sum_squares.c */; };
+		8310D0F12AACA1C300E3C8DA /* rdopt.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0F02AACA1C300E3C8DA /* rdopt.c */; };
+		8310D0F32AACA26300E3C8DA /* reconinter_enc.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0F22AACA26300E3C8DA /* reconinter_enc.c */; };
+		8310D0F52AACA33C00E3C8DA /* txb_rdopt.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0F42AACA33C00E3C8DA /* txb_rdopt.c */; };
+		8310D0F72AACA3CF00E3C8DA /* mvref_common.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0F62AACA3CF00E3C8DA /* mvref_common.c */; };
+		8310D0F92AACA48400E3C8DA /* mcomp.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0F82AACA48400E3C8DA /* mcomp.c */; };
+		8310D0FB2AACA5BE00E3C8DA /* var_based_part.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0FA2AACA5BE00E3C8DA /* var_based_part.c */; };
+		8310D0FD2AAFF05A00E3C8DA /* interp_search.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0FC2AAFF05A00E3C8DA /* interp_search.c */; };
+		8310D0FF2AAFF1F700E3C8DA /* reconintra.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D0FE2AAFF1F700E3C8DA /* reconintra.c */; };
+		8310D1012AAFF23C00E3C8DA /* intrapred.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1002AAFF23C00E3C8DA /* intrapred.c */; };
+		8310D1032AAFF2D600E3C8DA /* scan.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1022AAFF2D600E3C8DA /* scan.c */; };
+		8310D1052AAFF3AE00E3C8DA /* motion_search_facade.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1042AAFF3AE00E3C8DA /* motion_search_facade.c */; };
+		8310D1072AAFF48300E3C8DA /* common_data.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1062AAFF48300E3C8DA /* common_data.c */; };
+		8310D1092AAFF53A00E3C8DA /* tile_common.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1082AAFF53A00E3C8DA /* tile_common.c */; };
+		8310D10B2AAFF6C100E3C8DA /* entropymv.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D10A2AAFF6C100E3C8DA /* entropymv.c */; };
+		8310D10D2AAFF73D00E3C8DA /* tools_common.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D10C2AAFF73D00E3C8DA /* tools_common.c */; };
+		8310D10F2AAFF83600E3C8DA /* entropy.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D10E2AAFF83600E3C8DA /* entropy.c */; };
+		8310D1112AAFF87D00E3C8DA /* av1_loopfilter.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1102AAFF87D00E3C8DA /* av1_loopfilter.c */; };
+		8310D1132AAFF8A200E3C8DA /* ivfenc.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1122AAFF8A200E3C8DA /* ivfenc.c */; };
+		8310D1152AAFF8DD00E3C8DA /* entenc.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1142AAFF8DD00E3C8DA /* entenc.c */; };
+		8310D1172AAFF90500E3C8DA /* entcode.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1162AAFF90500E3C8DA /* entcode.c */; };
+		8310D1192AAFF93600E3C8DA /* sad.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1182AAFF93600E3C8DA /* sad.c */; };
+		8310D11B2AB0036500E3C8DA /* av1_fwd_txfm2d.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D11A2AB0036500E3C8DA /* av1_fwd_txfm2d.c */; };
+		8310D11D2AB0038900E3C8DA /* av1_fwd_txfm1d.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D11C2AB0038900E3C8DA /* av1_fwd_txfm1d.c */; };
+		8310D11F2AB003AC00E3C8DA /* av1_txfm.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D11E2AB003AC00E3C8DA /* av1_txfm.c */; };
+		8310D1222AB0063D00E3C8DA /* av1_inv_txfm2d.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1202AB0063D00E3C8DA /* av1_inv_txfm2d.c */; };
+		8310D1232AB0063D00E3C8DA /* av1_inv_txfm1d.c in Sources */ = {isa = PBXBuildFile; fileRef = 8310D1212AB0063D00E3C8DA /* av1_inv_txfm1d.c */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -24,7 +98,87 @@
 
 /* Begin PBXFileReference section */
 		8310CF852AAC058200E3C8DA /* ccAv1i */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = ccAv1i; sourceTree = BUILT_PRODUCTS_DIR; };
-		8310CF882AAC058200E3C8DA /* main.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = main.c; sourceTree = "<group>"; };
+		8310CF8F2AAC05FE00E3C8DA /* cc_video_inter_prediction.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = cc_video_inter_prediction.c; path = ccAv1/cc_video_inter_prediction.c; sourceTree = SOURCE_ROOT; };
+		8310CF902AAC05FE00E3C8DA /* cc_video_inter_prediction.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = cc_video_inter_prediction.h; path = ccAv1/cc_video_inter_prediction.h; sourceTree = SOURCE_ROOT; };
+		8310CF912AAC05FE00E3C8DA /* cc_video_intra_prediction.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = cc_video_intra_prediction.h; path = ccAv1/cc_video_intra_prediction.h; sourceTree = SOURCE_ROOT; };
+		8310CF922AAC05FE00E3C8DA /* cc_write_bitstream.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = cc_write_bitstream.h; path = ccAv1/cc_write_bitstream.h; sourceTree = SOURCE_ROOT; };
+		8310CF932AAC05FE00E3C8DA /* cc_video_intra_prediction.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = cc_video_intra_prediction.c; path = ccAv1/cc_video_intra_prediction.c; sourceTree = SOURCE_ROOT; };
+		8310CF942AAC05FE00E3C8DA /* cc_write_bitstream.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = cc_write_bitstream.c; path = ccAv1/cc_write_bitstream.c; sourceTree = SOURCE_ROOT; };
+		8310CF952AAC05FE00E3C8DA /* cc_video_frame.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = cc_video_frame.c; path = ccAv1/cc_video_frame.c; sourceTree = SOURCE_ROOT; };
+		8310CF962AAC05FE00E3C8DA /* cc_video_enc.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = cc_video_enc.c; path = ccAv1/cc_video_enc.c; sourceTree = SOURCE_ROOT; };
+		8310CF972AAC05FE00E3C8DA /* cc_bitrate_control.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = cc_bitrate_control.c; path = ccAv1/cc_bitrate_control.c; sourceTree = SOURCE_ROOT; };
+		8310CF982AAC05FE00E3C8DA /* cc_video_frame.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = cc_video_frame.h; path = ccAv1/cc_video_frame.h; sourceTree = SOURCE_ROOT; };
+		8310CF992AAC05FE00E3C8DA /* cc_bitrate_control.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = cc_bitrate_control.h; path = ccAv1/cc_bitrate_control.h; sourceTree = SOURCE_ROOT; };
+		8310CF9A2AAC05FE00E3C8DA /* cc_video_enc.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = cc_video_enc.h; path = ccAv1/cc_video_enc.h; sourceTree = SOURCE_ROOT; };
+		8310D0972AAC796200E3C8DA /* quant_common.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = quant_common.c; path = av1/common/quant_common.c; sourceTree = "<group>"; };
+		8310D0992AAC79E300E3C8DA /* avg.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = avg.c; path = av1/aom_dsp/avg.c; sourceTree = "<group>"; };
+		8310D09B2AAC7A0300E3C8DA /* aom_mem.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = aom_mem.c; path = av1/aom_mem/aom_mem.c; sourceTree = "<group>"; };
+		8310D09D2AAC7A3E00E3C8DA /* loopfilter.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = loopfilter.c; path = av1/aom_dsp/loopfilter.c; sourceTree = "<group>"; };
+		8310D09F2AAC7A6900E3C8DA /* bitwriter.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = bitwriter.c; path = av1/aom_dsp/bitwriter.c; sourceTree = "<group>"; };
+		8310D0A12AAC7A8800E3C8DA /* aom_integer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = aom_integer.c; path = av1/aom/src/aom_integer.c; sourceTree = "<group>"; };
+		8310D0A32AAC7AA400E3C8DA /* variance.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = variance.c; path = av1/aom_dsp/variance.c; sourceTree = "<group>"; };
+		8310D0A52AAC7AC000E3C8DA /* bitwriter_buffer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = bitwriter_buffer.c; path = av1/aom_dsp/bitwriter_buffer.c; sourceTree = "<group>"; };
+		8310D0A72AAC7AF600E3C8DA /* args.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = args.c; path = common/args.c; sourceTree = "<group>"; };
+		8310D0A82AAC7AF600E3C8DA /* args_helper.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = args_helper.c; path = common/args_helper.c; sourceTree = "<group>"; };
+		8310D0AB2AAC7B1300E3C8DA /* alloccommon.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = alloccommon.c; path = av1/common/alloccommon.c; sourceTree = "<group>"; };
+		8310D0AD2AAC7B8700E3C8DA /* yv12config.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = yv12config.c; path = av1/aom_scale/generic/yv12config.c; sourceTree = "<group>"; };
+		8310D0AF2AAC8DD600E3C8DA /* aom_codec.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = aom_codec.c; path = av1/aom/src/aom_codec.c; sourceTree = "<group>"; };
+		8310D0B12AAC8EB000E3C8DA /* av1_quantize.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = av1_quantize.c; path = av1/encoder/av1_quantize.c; sourceTree = "<group>"; };
+		8310D0B32AAC8F2A00E3C8DA /* quantize.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = quantize.c; path = av1/aom_dsp/quantize.c; sourceTree = "<group>"; };
+		8310D0B52AAC8F8C00E3C8DA /* rd.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = rd.c; path = av1/encoder/rd.c; sourceTree = "<group>"; };
+		8310D0B72AAC900800E3C8DA /* encodemv.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = encodemv.c; path = av1/encoder/encodemv.c; sourceTree = "<group>"; };
+		8310D0B92AAC904000E3C8DA /* ratectrl.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = ratectrl.c; path = av1/encoder/ratectrl.c; sourceTree = "<group>"; };
+		8310D0BB2AAC906900E3C8DA /* cost.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = cost.c; path = av1/encoder/cost.c; sourceTree = "<group>"; };
+		8310D0BD2AAC915200E3C8DA /* intra_mode_search.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = intra_mode_search.c; path = av1/encoder/intra_mode_search.c; sourceTree = "<group>"; };
+		8310D0BF2AAC925000E3C8DA /* blockd.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = blockd.c; path = av1/common/blockd.c; sourceTree = "<group>"; };
+		8310D0C12AAC927200E3C8DA /* tokenize.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = tokenize.c; path = av1/encoder/tokenize.c; sourceTree = "<group>"; };
+		8310D0C32AAC92B900E3C8DA /* aq_cyclicrefresh.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = aq_cyclicrefresh.c; path = av1/encoder/aq_cyclicrefresh.c; sourceTree = "<group>"; };
+		8310D0C52AAC92F900E3C8DA /* encodemb.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = encodemb.c; path = av1/encoder/encodemb.c; sourceTree = "<group>"; };
+		8310D0C82AAC968900E3C8DA /* subtract.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = subtract.c; path = av1/aom_dsp/subtract.c; sourceTree = "<group>"; };
+		8310D0CA2AAC96F100E3C8DA /* txb_common.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = txb_common.c; path = av1/common/txb_common.c; sourceTree = "<group>"; };
+		8310D0CC2AAC976D00E3C8DA /* hybrid_fwd_txfm.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = hybrid_fwd_txfm.c; path = av1/encoder/hybrid_fwd_txfm.c; sourceTree = "<group>"; };
+		8310D0CE2AAC97F900E3C8DA /* encodetxb.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = encodetxb.c; path = av1/encoder/encodetxb.c; sourceTree = "<group>"; };
+		8310D0D02AAC984000E3C8DA /* pred_common.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = pred_common.c; path = av1/common/pred_common.c; sourceTree = "<group>"; };
+		8310D0D22AAC988C00E3C8DA /* palette.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = palette.c; path = av1/encoder/palette.c; sourceTree = "<group>"; };
+		8310D0D62AAC999F00E3C8DA /* encode_strategy.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = encode_strategy.c; path = av1/encoder/encode_strategy.c; sourceTree = "<group>"; };
+		8310D0D82AAC9A4B00E3C8DA /* idct.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = idct.c; path = av1/common/idct.c; sourceTree = "<group>"; };
+		8310D0DA2AAC9AD900E3C8DA /* entropymode.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = entropymode.c; path = av1/common/entropymode.c; sourceTree = "<group>"; };
+		8310D0DC2AAC9C5E00E3C8DA /* reconinter.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = reconinter.c; path = av1/common/reconinter.c; sourceTree = "<group>"; };
+		8310D0DE2AAC9DCB00E3C8DA /* convolve.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = convolve.c; path = av1/common/convolve.c; sourceTree = "<group>"; };
+		8310D0E02AAC9E0600E3C8DA /* aom_convolve.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = aom_convolve.c; path = av1/aom_dsp/aom_convolve.c; sourceTree = "<group>"; };
+		8310D0E22AAC9EA000E3C8DA /* timing.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = timing.c; path = av1/common/timing.c; sourceTree = "<group>"; };
+		8310D0E42AAC9F3700E3C8DA /* bitstream.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = bitstream.c; path = av1/encoder/bitstream.c; sourceTree = "<group>"; };
+		8310D0E62AAC9F8200E3C8DA /* binary_codes_writer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = binary_codes_writer.c; path = av1/aom_dsp/binary_codes_writer.c; sourceTree = "<group>"; };
+		8310D0E82AACA0DC00E3C8DA /* tx_search.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = tx_search.c; path = av1/encoder/tx_search.c; sourceTree = "<group>"; };
+		8310D0EA2AACA12C00E3C8DA /* blk_sse_sum.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = blk_sse_sum.c; path = av1/aom_dsp/blk_sse_sum.c; sourceTree = "<group>"; };
+		8310D0EC2AACA14D00E3C8DA /* sse.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sse.c; path = av1/aom_dsp/sse.c; sourceTree = "<group>"; };
+		8310D0EE2AACA19200E3C8DA /* sum_squares.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sum_squares.c; path = av1/aom_dsp/sum_squares.c; sourceTree = "<group>"; };
+		8310D0F02AACA1C300E3C8DA /* rdopt.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = rdopt.c; path = av1/encoder/rdopt.c; sourceTree = "<group>"; };
+		8310D0F22AACA26300E3C8DA /* reconinter_enc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = reconinter_enc.c; path = av1/encoder/reconinter_enc.c; sourceTree = "<group>"; };
+		8310D0F42AACA33C00E3C8DA /* txb_rdopt.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = txb_rdopt.c; path = av1/encoder/txb_rdopt.c; sourceTree = "<group>"; };
+		8310D0F62AACA3CF00E3C8DA /* mvref_common.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = mvref_common.c; path = av1/common/mvref_common.c; sourceTree = "<group>"; };
+		8310D0F82AACA48400E3C8DA /* mcomp.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = mcomp.c; path = av1/encoder/mcomp.c; sourceTree = "<group>"; };
+		8310D0FA2AACA5BE00E3C8DA /* var_based_part.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = var_based_part.c; path = av1/encoder/var_based_part.c; sourceTree = "<group>"; };
+		8310D0FC2AAFF05A00E3C8DA /* interp_search.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = interp_search.c; path = av1/encoder/interp_search.c; sourceTree = "<group>"; };
+		8310D0FE2AAFF1F700E3C8DA /* reconintra.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = reconintra.c; path = av1/common/reconintra.c; sourceTree = "<group>"; };
+		8310D1002AAFF23C00E3C8DA /* intrapred.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = intrapred.c; path = av1/aom_dsp/intrapred.c; sourceTree = "<group>"; };
+		8310D1022AAFF2D600E3C8DA /* scan.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = scan.c; path = av1/common/scan.c; sourceTree = "<group>"; };
+		8310D1042AAFF3AE00E3C8DA /* motion_search_facade.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = motion_search_facade.c; path = av1/encoder/motion_search_facade.c; sourceTree = "<group>"; };
+		8310D1062AAFF48300E3C8DA /* common_data.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = common_data.c; path = av1/common/common_data.c; sourceTree = "<group>"; };
+		8310D1082AAFF53A00E3C8DA /* tile_common.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = tile_common.c; path = av1/common/tile_common.c; sourceTree = "<group>"; };
+		8310D10A2AAFF6C100E3C8DA /* entropymv.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = entropymv.c; path = av1/common/entropymv.c; sourceTree = "<group>"; };
+		8310D10C2AAFF73D00E3C8DA /* tools_common.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = tools_common.c; path = common/tools_common.c; sourceTree = "<group>"; };
+		8310D10E2AAFF83600E3C8DA /* entropy.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = entropy.c; path = av1/common/entropy.c; sourceTree = "<group>"; };
+		8310D1102AAFF87D00E3C8DA /* av1_loopfilter.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = av1_loopfilter.c; path = av1/common/av1_loopfilter.c; sourceTree = "<group>"; };
+		8310D1122AAFF8A200E3C8DA /* ivfenc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = ivfenc.c; path = common/ivfenc.c; sourceTree = "<group>"; };
+		8310D1142AAFF8DD00E3C8DA /* entenc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = entenc.c; path = av1/aom_dsp/entenc.c; sourceTree = "<group>"; };
+		8310D1162AAFF90500E3C8DA /* entcode.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = entcode.c; path = av1/aom_dsp/entcode.c; sourceTree = "<group>"; };
+		8310D1182AAFF93600E3C8DA /* sad.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sad.c; path = av1/aom_dsp/sad.c; sourceTree = "<group>"; };
+		8310D11A2AB0036500E3C8DA /* av1_fwd_txfm2d.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = av1_fwd_txfm2d.c; path = av1/encoder/av1_fwd_txfm2d.c; sourceTree = "<group>"; };
+		8310D11C2AB0038900E3C8DA /* av1_fwd_txfm1d.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = av1_fwd_txfm1d.c; path = av1/encoder/av1_fwd_txfm1d.c; sourceTree = "<group>"; };
+		8310D11E2AB003AC00E3C8DA /* av1_txfm.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = av1_txfm.c; path = av1/common/av1_txfm.c; sourceTree = "<group>"; };
+		8310D1202AB0063D00E3C8DA /* av1_inv_txfm2d.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = av1_inv_txfm2d.c; path = av1/common/av1_inv_txfm2d.c; sourceTree = "<group>"; };
+		8310D1212AB0063D00E3C8DA /* av1_inv_txfm1d.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = av1_inv_txfm1d.c; path = av1/common/av1_inv_txfm1d.c; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -41,6 +195,75 @@
 		8310CF7C2AAC058200E3C8DA = {
 			isa = PBXGroup;
 			children = (
+				8310D1212AB0063D00E3C8DA /* av1_inv_txfm1d.c */,
+				8310D1202AB0063D00E3C8DA /* av1_inv_txfm2d.c */,
+				8310D11E2AB003AC00E3C8DA /* av1_txfm.c */,
+				8310D11C2AB0038900E3C8DA /* av1_fwd_txfm1d.c */,
+				8310D11A2AB0036500E3C8DA /* av1_fwd_txfm2d.c */,
+				8310D1182AAFF93600E3C8DA /* sad.c */,
+				8310D1162AAFF90500E3C8DA /* entcode.c */,
+				8310D1142AAFF8DD00E3C8DA /* entenc.c */,
+				8310D1122AAFF8A200E3C8DA /* ivfenc.c */,
+				8310D1102AAFF87D00E3C8DA /* av1_loopfilter.c */,
+				8310D10E2AAFF83600E3C8DA /* entropy.c */,
+				8310D10C2AAFF73D00E3C8DA /* tools_common.c */,
+				8310D10A2AAFF6C100E3C8DA /* entropymv.c */,
+				8310D1082AAFF53A00E3C8DA /* tile_common.c */,
+				8310D1062AAFF48300E3C8DA /* common_data.c */,
+				8310D1042AAFF3AE00E3C8DA /* motion_search_facade.c */,
+				8310D1022AAFF2D600E3C8DA /* scan.c */,
+				8310D1002AAFF23C00E3C8DA /* intrapred.c */,
+				8310D0FE2AAFF1F700E3C8DA /* reconintra.c */,
+				8310D0FC2AAFF05A00E3C8DA /* interp_search.c */,
+				8310D0FA2AACA5BE00E3C8DA /* var_based_part.c */,
+				8310D0F82AACA48400E3C8DA /* mcomp.c */,
+				8310D0F62AACA3CF00E3C8DA /* mvref_common.c */,
+				8310D0F42AACA33C00E3C8DA /* txb_rdopt.c */,
+				8310D0F22AACA26300E3C8DA /* reconinter_enc.c */,
+				8310D0F02AACA1C300E3C8DA /* rdopt.c */,
+				8310D0EE2AACA19200E3C8DA /* sum_squares.c */,
+				8310D0EC2AACA14D00E3C8DA /* sse.c */,
+				8310D0EA2AACA12C00E3C8DA /* blk_sse_sum.c */,
+				8310D0E82AACA0DC00E3C8DA /* tx_search.c */,
+				8310D0E62AAC9F8200E3C8DA /* binary_codes_writer.c */,
+				8310D0E42AAC9F3700E3C8DA /* bitstream.c */,
+				8310D0E22AAC9EA000E3C8DA /* timing.c */,
+				8310D0E02AAC9E0600E3C8DA /* aom_convolve.c */,
+				8310D0DE2AAC9DCB00E3C8DA /* convolve.c */,
+				8310D0DC2AAC9C5E00E3C8DA /* reconinter.c */,
+				8310D0DA2AAC9AD900E3C8DA /* entropymode.c */,
+				8310D0D82AAC9A4B00E3C8DA /* idct.c */,
+				8310D0D62AAC999F00E3C8DA /* encode_strategy.c */,
+				8310D0D22AAC988C00E3C8DA /* palette.c */,
+				8310D0D02AAC984000E3C8DA /* pred_common.c */,
+				8310D0CE2AAC97F900E3C8DA /* encodetxb.c */,
+				8310D0CC2AAC976D00E3C8DA /* hybrid_fwd_txfm.c */,
+				8310D0CA2AAC96F100E3C8DA /* txb_common.c */,
+				8310D0C82AAC968900E3C8DA /* subtract.c */,
+				8310D0C52AAC92F900E3C8DA /* encodemb.c */,
+				8310D0C32AAC92B900E3C8DA /* aq_cyclicrefresh.c */,
+				8310D0C12AAC927200E3C8DA /* tokenize.c */,
+				8310D0BF2AAC925000E3C8DA /* blockd.c */,
+				8310D0BD2AAC915200E3C8DA /* intra_mode_search.c */,
+				8310D0BB2AAC906900E3C8DA /* cost.c */,
+				8310D0B92AAC904000E3C8DA /* ratectrl.c */,
+				8310D0B72AAC900800E3C8DA /* encodemv.c */,
+				8310D0B52AAC8F8C00E3C8DA /* rd.c */,
+				8310D0B32AAC8F2A00E3C8DA /* quantize.c */,
+				8310D0B12AAC8EB000E3C8DA /* av1_quantize.c */,
+				8310D0AF2AAC8DD600E3C8DA /* aom_codec.c */,
+				8310D0AD2AAC7B8700E3C8DA /* yv12config.c */,
+				8310D0AB2AAC7B1300E3C8DA /* alloccommon.c */,
+				8310D0A82AAC7AF600E3C8DA /* args_helper.c */,
+				8310D0A72AAC7AF600E3C8DA /* args.c */,
+				8310D0A52AAC7AC000E3C8DA /* bitwriter_buffer.c */,
+				8310D0A32AAC7AA400E3C8DA /* variance.c */,
+				8310D0A12AAC7A8800E3C8DA /* aom_integer.c */,
+				8310D09F2AAC7A6900E3C8DA /* bitwriter.c */,
+				8310D09D2AAC7A3E00E3C8DA /* loopfilter.c */,
+				8310D09B2AAC7A0300E3C8DA /* aom_mem.c */,
+				8310D0992AAC79E300E3C8DA /* avg.c */,
+				8310D0972AAC796200E3C8DA /* quant_common.c */,
 				8310CF872AAC058200E3C8DA /* ccAv1i */,
 				8310CF862AAC058200E3C8DA /* Products */,
 			);
@@ -57,7 +280,18 @@
 		8310CF872AAC058200E3C8DA /* ccAv1i */ = {
 			isa = PBXGroup;
 			children = (
-				8310CF882AAC058200E3C8DA /* main.c */,
+				8310CF972AAC05FE00E3C8DA /* cc_bitrate_control.c */,
+				8310CF992AAC05FE00E3C8DA /* cc_bitrate_control.h */,
+				8310CF962AAC05FE00E3C8DA /* cc_video_enc.c */,
+				8310CF9A2AAC05FE00E3C8DA /* cc_video_enc.h */,
+				8310CF952AAC05FE00E3C8DA /* cc_video_frame.c */,
+				8310CF982AAC05FE00E3C8DA /* cc_video_frame.h */,
+				8310CF8F2AAC05FE00E3C8DA /* cc_video_inter_prediction.c */,
+				8310CF902AAC05FE00E3C8DA /* cc_video_inter_prediction.h */,
+				8310CF932AAC05FE00E3C8DA /* cc_video_intra_prediction.c */,
+				8310CF912AAC05FE00E3C8DA /* cc_video_intra_prediction.h */,
+				8310CF942AAC05FE00E3C8DA /* cc_write_bitstream.c */,
+				8310CF922AAC05FE00E3C8DA /* cc_write_bitstream.h */,
 			);
 			path = ccAv1i;
 			sourceTree = "<group>";
@@ -119,7 +353,81 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				8310CF892AAC058200E3C8DA /* main.c in Sources */,
+				8310D1222AB0063D00E3C8DA /* av1_inv_txfm2d.c in Sources */,
+				8310D1232AB0063D00E3C8DA /* av1_inv_txfm1d.c in Sources */,
+				8310D11F2AB003AC00E3C8DA /* av1_txfm.c in Sources */,
+				8310D11D2AB0038900E3C8DA /* av1_fwd_txfm1d.c in Sources */,
+				8310D11B2AB0036500E3C8DA /* av1_fwd_txfm2d.c in Sources */,
+				8310D1192AAFF93600E3C8DA /* sad.c in Sources */,
+				8310D1172AAFF90500E3C8DA /* entcode.c in Sources */,
+				8310D1152AAFF8DD00E3C8DA /* entenc.c in Sources */,
+				8310D1132AAFF8A200E3C8DA /* ivfenc.c in Sources */,
+				8310D1112AAFF87D00E3C8DA /* av1_loopfilter.c in Sources */,
+				8310D10F2AAFF83600E3C8DA /* entropy.c in Sources */,
+				8310D10D2AAFF73D00E3C8DA /* tools_common.c in Sources */,
+				8310D10B2AAFF6C100E3C8DA /* entropymv.c in Sources */,
+				8310D1092AAFF53A00E3C8DA /* tile_common.c in Sources */,
+				8310D1072AAFF48300E3C8DA /* common_data.c in Sources */,
+				8310D1052AAFF3AE00E3C8DA /* motion_search_facade.c in Sources */,
+				8310D1032AAFF2D600E3C8DA /* scan.c in Sources */,
+				8310D1012AAFF23C00E3C8DA /* intrapred.c in Sources */,
+				8310D0FF2AAFF1F700E3C8DA /* reconintra.c in Sources */,
+				8310D0FD2AAFF05A00E3C8DA /* interp_search.c in Sources */,
+				8310D0FB2AACA5BE00E3C8DA /* var_based_part.c in Sources */,
+				8310D0F92AACA48400E3C8DA /* mcomp.c in Sources */,
+				8310D0F72AACA3CF00E3C8DA /* mvref_common.c in Sources */,
+				8310D0F52AACA33C00E3C8DA /* txb_rdopt.c in Sources */,
+				8310D0F32AACA26300E3C8DA /* reconinter_enc.c in Sources */,
+				8310D0F12AACA1C300E3C8DA /* rdopt.c in Sources */,
+				8310D0EF2AACA19200E3C8DA /* sum_squares.c in Sources */,
+				8310D0ED2AACA14D00E3C8DA /* sse.c in Sources */,
+				8310D0EB2AACA12C00E3C8DA /* blk_sse_sum.c in Sources */,
+				8310D0E92AACA0DC00E3C8DA /* tx_search.c in Sources */,
+				8310D0E72AAC9F8200E3C8DA /* binary_codes_writer.c in Sources */,
+				8310D0E52AAC9F3700E3C8DA /* bitstream.c in Sources */,
+				8310D0E32AAC9EA000E3C8DA /* timing.c in Sources */,
+				8310D0E12AAC9E0600E3C8DA /* aom_convolve.c in Sources */,
+				8310D0DF2AAC9DCB00E3C8DA /* convolve.c in Sources */,
+				8310D0DD2AAC9C5E00E3C8DA /* reconinter.c in Sources */,
+				8310D0DB2AAC9AD900E3C8DA /* entropymode.c in Sources */,
+				8310D0D92AAC9A4B00E3C8DA /* idct.c in Sources */,
+				8310D0D72AAC999F00E3C8DA /* encode_strategy.c in Sources */,
+				8310D0D32AAC988C00E3C8DA /* palette.c in Sources */,
+				8310D0D12AAC984000E3C8DA /* pred_common.c in Sources */,
+				8310D0CF2AAC97F900E3C8DA /* encodetxb.c in Sources */,
+				8310D0CD2AAC976D00E3C8DA /* hybrid_fwd_txfm.c in Sources */,
+				8310D0CB2AAC96F100E3C8DA /* txb_common.c in Sources */,
+				8310D0C92AAC968900E3C8DA /* subtract.c in Sources */,
+				8310D0C62AAC92F900E3C8DA /* encodemb.c in Sources */,
+				8310D0C42AAC92B900E3C8DA /* aq_cyclicrefresh.c in Sources */,
+				8310D0C22AAC927200E3C8DA /* tokenize.c in Sources */,
+				8310D0C02AAC925000E3C8DA /* blockd.c in Sources */,
+				8310D0BE2AAC915200E3C8DA /* intra_mode_search.c in Sources */,
+				8310D0BC2AAC906900E3C8DA /* cost.c in Sources */,
+				8310D0BA2AAC904000E3C8DA /* ratectrl.c in Sources */,
+				8310D0B82AAC900800E3C8DA /* encodemv.c in Sources */,
+				8310D0B62AAC8F8C00E3C8DA /* rd.c in Sources */,
+				8310D0B42AAC8F2A00E3C8DA /* quantize.c in Sources */,
+				8310D0B22AAC8EB000E3C8DA /* av1_quantize.c in Sources */,
+				8310D0B02AAC8DD600E3C8DA /* aom_codec.c in Sources */,
+				8310D0AE2AAC7B8700E3C8DA /* yv12config.c in Sources */,
+				8310D0AC2AAC7B1300E3C8DA /* alloccommon.c in Sources */,
+				8310D0A92AAC7AF600E3C8DA /* args.c in Sources */,
+				8310D0AA2AAC7AF600E3C8DA /* args_helper.c in Sources */,
+				8310D0A62AAC7AC000E3C8DA /* bitwriter_buffer.c in Sources */,
+				8310D0A42AAC7AA400E3C8DA /* variance.c in Sources */,
+				8310D0A22AAC7A8800E3C8DA /* aom_integer.c in Sources */,
+				8310D0A02AAC7A6900E3C8DA /* bitwriter.c in Sources */,
+				8310D09E2AAC7A3E00E3C8DA /* loopfilter.c in Sources */,
+				8310D09C2AAC7A0300E3C8DA /* aom_mem.c in Sources */,
+				8310D09A2AAC79E300E3C8DA /* avg.c in Sources */,
+				8310D0982AAC796200E3C8DA /* quant_common.c in Sources */,
+				8310CF9B2AAC05FE00E3C8DA /* cc_video_inter_prediction.c in Sources */,
+				8310CF9F2AAC05FE00E3C8DA /* cc_video_enc.c in Sources */,
+				8310CF9C2AAC05FE00E3C8DA /* cc_video_intra_prediction.c in Sources */,
+				8310CF9E2AAC05FE00E3C8DA /* cc_video_frame.c in Sources */,
+				8310CFA02AAC05FE00E3C8DA /* cc_bitrate_control.c in Sources */,
+				8310CF9D2AAC05FE00E3C8DA /* cc_write_bitstream.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -181,6 +489,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
+				SYMROOT = /Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/build;
 			};
 			name = Debug;
 		};
@@ -232,6 +541,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
+				SYMROOT = /Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/build;
 			};
 			name = Release;
 		};
@@ -239,7 +549,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
+				HEADER_SEARCH_PATHS = (
+					/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/,
+					/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/av1,
+				);
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SYMROOT = /Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/build;
 			};
 			name = Debug;
 		};
@@ -247,7 +562,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
+				HEADER_SEARCH_PATHS = (
+					/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/,
+					/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/av1,
+				);
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SYMROOT = /Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/build;
 			};
 			name = Release;
 		};
