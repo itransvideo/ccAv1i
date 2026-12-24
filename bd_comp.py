@@ -4,44 +4,62 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 import bdrate
-tempfilepath = "/Users/wangkai/Documents/work/temp/"
+
+WORKROOT = os.environ.get("CCAV1_WORKROOT", "/Users/wangkai/Documents/work")
+PROJROOT = os.environ.get("CCAV1_PROJROOT", os.path.join(WORKROOT, "Project_ccAv1"))
+tempfilepath = os.environ.get("CCAV1_TEMPPATH", os.path.join(WORKROOT, "temp")) + os.sep
+
+# Encoder/decoder binaries. ccAv1i is built by ccAv1i.xcodeproj with
+# SYMROOT=ccAv1i/build, so its products land in build/Debug and build/Release
+# (not build/Products/...). Everything is overridable via the environment.
+ENC_CC = os.environ.get("CCAV1_ENC",
+                        os.path.join(PROJROOT, "ccAv1i", "build", "Debug", "ccAv1i") + " ")
+ENC_AOM = os.environ.get("CCAV1_REFENC",
+                         os.path.join(PROJROOT, "aom", "build_xcode_c", "Debug", "aomenc") + " ")
+DEC_AOM = os.environ.get("CCAV1_DEC", "aomdec")
+FFMPEG = os.environ.get("CCAV1_FFMPEG", "ffmpeg")
+
+# Scratch files live in tempfilepath so the scripts work from any CWD.
+ENC_OUT = os.path.join(tempfilepath, "test.ivf")
+DEC_OUT = os.path.join(tempfilepath, "test.yuv")
+STDERR_TXT = os.path.join(tempfilepath, "2.txt")
+STDOUT_TXT = os.path.join(tempfilepath, "1.txt")
 
 
 def getData(filename,patten):
     with open(filename) as f:
         lines = f.readlines()
     ret=re.search(patten,lines[-1])
+    if ret is None:
+        raise ValueError("no '{}' match in {}".format(patten,filename))
     return ret.group().split(":")[-1]
     pass
 
-def makeBDccAv1(frameNumber=10,fps = 25,qplist=[5,15,30,45,63],width=384,height=256):
-    yuvfile = "/Users/wangkai/Documents/work/streams/input.yuv"
-    # ENC="/Users/wangkai/Documents/work/Project_ccAv1/ccAv1/build_xcode_c/Debug/aomenc "
-    ENC="/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/build/Products/Debug/ccAv1i "
-    DEC="/Users/wangkai/Documents/work/aom/aom/build_xcode/Debug/aomdec "
-    
-    encPara =" --limit={} --width={} --height={}  --cq-level=cqlevel -o /Users/wangkai/Documents/work/temp/test.ivf {}"\
-        .format(frameNumber,width,height,yuvfile)
+def makeBDccAv1(frameNumber=10,fps = 25,qplist=[5,15,30,45,63],width=384,height=256,inputYUV=None):
+    yuvfile = inputYUV or os.path.join(WORKROOT,"streams","input.yuv")
+
+    encPara =" --limit={} --width={} --height={}  --cq-level=cqlevel -o {} {}".format(frameNumber,width,height,ENC_OUT,yuvfile)
     # encPara =" --limit={} --width=416 --height=240 --fps={}/1 --lag-in-frames=0 --max-reference-frames=3 --passes=1 --end-usage=q --cq-level=cqlevel --auto-alt-ref=0 --gf-min-pyr-height=4 --gf-max-pyr-height=4 --aq-mode=0 --deltaq-mode=0 --use-fixed-qp-offsets=0 --enable-ab-partitions=0 --enable-1to4-partitions=0 --enable-rect-partitions=0 --sb-size=64 --max-partition-size=64 --min-partition-size=8 --cpu-used=8 -o test.ivf {}"\
     #     .format(frameNumber,fps,yuvfile)
 
-    decPara =" --i420 /Users/wangkai/Documents/work/temp/test.ivf -o /Users/wangkai/Documents/work/temp/test.yuv"
-    access="ffmpeg -pixel_format yuv420p -video_size {}x{} -i /Users/wangkai/Documents/work/temp/test.yuv -pixel_format yuv420p \
-        -video_size {}x{} -i {} -lavfi psnr -vframes {} -f null - 1>1.txt 2>2.txt".format(width,height,width,height,yuvfile,frameNumber)
+    decPara =" --i420 {} -o {}".format(ENC_OUT,DEC_OUT)
+    access="{} -pixel_format yuv420p -video_size {}x{} -i {} -pixel_format yuv420p \
+        -video_size {}x{} -i {} -lavfi psnr -vframes {} -f null - 1>{} 2>{}".format(
+            FFMPEG,width,height,DEC_OUT,width,height,yuvfile,frameNumber,STDOUT_TXT,STDERR_TXT)
     rd=[]
     R=[]
     PSNR=[]
     for cq in qplist:
-        av1File="test_{}.ivf".format(cq)
+        av1File=os.path.join(tempfilepath,"test_{}.ivf".format(cq))
         # os.system("del {} test.yuv".format(av1File))
         para1 = encPara.replace("cqlevel",str(cq))
-        os.system(ENC+para1.replace("test.ivf",av1File))
-        os.system(DEC+decPara.replace("test.ivf",av1File))
+        os.system(ENC_CC+para1.replace(ENC_OUT,av1File))
+        os.system(DEC_AOM+" "+decPara.replace(ENC_OUT,av1File))
         os.system(access)
-        psnr = getData("2.txt","average:[0-9\.]*")
+        psnr = getData(STDERR_TXT,"average:[0-9\.]*")
         # ret = os.popen(access).readlines
         # print(ret)
-        size =os.path.getsize(tempfilepath+av1File)
+        size =os.path.getsize(av1File)
         print(cq,psnr,size)
         rd.append((cq,psnr,size))
         R.append(float(size*8*fps/frameNumber/1000))
@@ -52,37 +70,34 @@ def makeBDccAv1(frameNumber=10,fps = 25,qplist=[5,15,30,45,63],width=384,height=
     pass
 
 
-def makeBDaom(paras=" ",frameNumber=10,fps = 25,qplist=[5,15,30,45,63],width=384,height=256,ENC="/Users/wangkai/Documents/work/Project_ccAv1/aom/build_xcode_c/Debug/aomenc "):
-    yuvfile = "/Users/wangkai/Documents/work/streams/input.yuv"
-    
-    # ENC="/Users/wangkai/Documents/work/aom/aom/build_xcode/Debug/aomenc "
-    DEC="/Users/wangkai/Documents/work/aom/aom/build_xcode/Debug/aomdec "
-    
+def makeBDaom(paras=" ",frameNumber=10,fps = 25,qplist=[5,15,30,45,63],width=384,height=256,ENC=None,inputYUV=None):
+    yuvfile = inputYUV or os.path.join(WORKROOT,"streams","input.yuv")
+    ENC = ENC or ENC_AOM
+
     # "--tune-content="
     # encPara =paras+" --limit={} --width={} --height={} --fps={}/1 --passes=1 --end-usage=q --cq-level=cqlevel -o /Users/wangkai/Documents/work/temp/test.ivf {}"\
     #     .format(frameNumber,width,height,fps,yuvfile)
-    encPara =paras+" --limit={} --width={} --height={} --fps={}/1 --rt --kf-max-dist=60 --end-usage=q --cq-level=cqlevel -o /Users/wangkai/Documents/work/temp/test.ivf {}"\
-        .format(frameNumber,width,height,fps,yuvfile)
+    encPara =paras+" --limit={} --width={} --height={} --fps={}/1 --rt --kf-max-dist=60 --end-usage=q --cq-level=cqlevel -o {} {}".format(frameNumber,width,height,fps,ENC_OUT,yuvfile)
     # encPara =" --limit={} --width=416 --height=240 --fps={}/1 --lag-in-frames=0 --max-reference-frames=3 --passes=1 --end-usage=q --cq-level=cqlevel --auto-alt-ref=0 --gf-min-pyr-height=4 --gf-max-pyr-height=4 --aq-mode=0 --deltaq-mode=0 --use-fixed-qp-offsets=0 --enable-ab-partitions=0 --enable-1to4-partitions=0 --enable-rect-partitions=0 --sb-size=64 --max-partition-size=64 --min-partition-size=8 --cpu-used=8 -o test.ivf {}"\
     #     .format(frameNumber,fps,yuvfile)
 
-    decPara =" --i420 /Users/wangkai/Documents/work/temp/test.ivf -o /Users/wangkai/Documents/work/temp/test.yuv"
-    access="ffmpeg -pixel_format yuv420p -video_size {}x{} -i /Users/wangkai/Documents/work/temp/test.yuv -pixel_format yuv420p \
-        -video_size {}x{} -i {} -lavfi psnr -vframes {} -f null - 1>1.txt 2>2.txt".format(width,height,width,height,yuvfile,frameNumber)
+    decPara =" --i420 {} -o {}".format(ENC_OUT,DEC_OUT)
+    access="{} -pixel_format yuv420p -video_size {}x{} -i {} -pixel_format yuv420p \
+        -video_size {}x{} -i {} -lavfi psnr -vframes {} -f null - 1>{} 2>{}".format(FFMPEG,width,height,DEC_OUT,width,height,yuvfile,frameNumber,STDOUT_TXT,STDERR_TXT)
     rd=[]
     R=[]
     PSNR=[]
     for cq in qplist:
-        av1File="aom_{}.ivf".format(cq)
+        av1File=os.path.join(tempfilepath,"aom_{}.ivf".format(cq))
         # os.system("del {} test.yuv".format(av1File))
         para1 = encPara.replace("cqlevel",str(cq))
-        os.system(ENC+para1.replace("test.ivf",av1File))
-        os.system(DEC+decPara.replace("test.ivf",av1File))
+        os.system(ENC+para1.replace(ENC_OUT,av1File))
+        os.system(DEC_AOM+" "+decPara.replace(ENC_OUT,av1File))
         os.system(access)
-        psnr = getData("2.txt","average:[0-9\.]*")
+        psnr = getData(STDERR_TXT,"average:[0-9\.]*")
         # ret = os.popen(access).readlines
         # print(ret)
-        size =os.path.getsize(tempfilepath+av1File)
+        size =os.path.getsize(av1File)
         print(cq,psnr,size)
         rd.append((cq,psnr,size))
         R.append(float(size*8*fps/frameNumber/1000))
@@ -92,31 +107,30 @@ def makeBDaom(paras=" ",frameNumber=10,fps = 25,qplist=[5,15,30,45,63],width=384
     return np.array(R),np.array(PSNR)
     pass
 
-def makeBD264(frameNumber=100,fps=25,qplist=[10,20,30,40,50],width=384,height=256):
-    yuvfile = "/Users/wangkai/Documents/work/streams/input.yuv"
-    ENC="ffmpeg  "
-    DEC="ffmpeg  "
+def makeBD264(frameNumber=100,fps=25,qplist=[10,20,30,40,50],width=384,height=256,inputYUV=None):
+    yuvfile = inputYUV or os.path.join(WORKROOT,"streams","input.yuv")
     
     
-    encPara =" -pixel_format yuv420p -video_size {}x{} -i {} -r {} -c:v libx264 -crf cqlevel -vframes {}  /Users/wangkai/Documents/work/temp/test.mp4 -y"\
-        .format(width,height,yuvfile,fps, frameNumber)
-    decPara =" -i /Users/wangkai/Documents/work/temp/test.mp4 /Users/wangkai/Documents/work/temp/test.yuv -y "
-    access="ffmpeg -pixel_format yuv420p -video_size {}x{} -i /Users/wangkai/Documents/work/temp/test.yuv -pixel_format yuv420p -video_size {}x{} -i {} -lavfi psnr  -vframes {} -f null - 1>1.txt 2>2.txt"\
-        .format(width,height,width,height,yuvfile,frameNumber)
+    mp4 = ENC_OUT.replace(".ivf",".mp4")
+    encPara =" -pixel_format yuv420p -video_size {}x{} -i {} -r {} -c:v libx264 -crf cqlevel -vframes {} {} -y"\
+        .format(width,height,yuvfile,fps, frameNumber, mp4)
+    decPara =" -i {} {} -y".format(mp4, DEC_OUT)
+    access="{} -pixel_format yuv420p -video_size {}x{} -i {} -pixel_format yuv420p -video_size {}x{} -i {} -lavfi psnr  -vframes {} -f null - 1>{} 2>{}"\
+        .format(FFMPEG,width,height,DEC_OUT,width,height,yuvfile,frameNumber,STDOUT_TXT,STDERR_TXT)
     rd=[]
     R=[]
     PSNR=[]
     for cq in qplist:
-        av1File="test_{}.mp4".format(cq)
+        av1File=os.path.join(tempfilepath,"test_{}.mp4".format(cq))
         # os.system("del {} test.yuv".format(av1File))
         para1 = encPara.replace("cqlevel",str(cq))
-        os.system(ENC+para1.replace("test.mp4",av1File))
-        os.system(DEC+decPara.replace("test.mp4",av1File))
+        os.system(FFMPEG+" "+para1.replace(mp4,av1File))
+        os.system(FFMPEG+" "+decPara.replace(mp4,av1File))
         os.system(access)
-        psnr = getData("2.txt","average:[0-9\.]*")
+        psnr = getData(STDERR_TXT,"average:[0-9\.]*")
         # ret = os.popen(access).readlines
         # print(ret)
-        size =os.path.getsize(tempfilepath+av1File)
+        size =os.path.getsize(av1File)
         print(cq,psnr)
         rd.append((cq,psnr,size))
         R.append(float(size*8*fps/frameNumber/1000))
@@ -126,28 +140,27 @@ def makeBD264(frameNumber=100,fps=25,qplist=[10,20,30,40,50],width=384,height=25
     return np.array(R),np.array(PSNR)
     pass
 
-def makeBD265(frameNumber=100,fps=25,qplist=[10,20,30,40,50]):
-    yuvfile = "..\\hevc\\100_BasketballPass_416x240p50_500.yuv"
-    ENC="ffmpeg.exe "
-    DEC="ffmpeg.exe "
+def makeBD265(frameNumber=100,fps=25,qplist=[10,20,30,40,50],width=416,height=240,inputYUV=None):
+    yuvfile = inputYUV or os.path.join(WORKROOT,"streams","input.yuv")
     
     
-    encPara =" -pixel_format yuv420p -video_size 416x240 -i {} -r {} -c:v libx265 -crf cqlevel -vframes {}  test.mp4 -y"\
-        .format(yuvfile,fps, frameNumber)
-    decPara =" -i test.mp4 test.yuv -y "
-    access="ffmpeg.exe -pixel_format yuv420p -video_size 416x240 -i test.yuv -pixel_format yuv420p -video_size 416x240 -i {} -lavfi psnr  -vframes {} -f null - 1>1.txt 2>2.txt"\
-        .format(yuvfile,frameNumber)
+    mp4 = ENC_OUT.replace(".ivf",".mp4")
+    encPara =" -pixel_format yuv420p -video_size {}x{} -i {} -r {} -c:v libx265 -crf cqlevel -vframes {} {} -y"\
+        .format(width,height,yuvfile,fps, frameNumber, mp4)
+    decPara =" -i {} {} -y".format(mp4, DEC_OUT)
+    access="{} -pixel_format yuv420p -video_size {}x{} -i {} -pixel_format yuv420p -video_size {}x{} -i {} -lavfi psnr  -vframes {} -f null - 1>{} 2>{}"\
+        .format(FFMPEG,width,height,DEC_OUT,width,height,yuvfile,frameNumber,STDOUT_TXT,STDERR_TXT)
     rd=[]
     R=[]
     PSNR=[]
     for cq in qplist:
-        av1File="test_{}.mp4".format(cq)
+        av1File=os.path.join(tempfilepath,"test_{}.mp4".format(cq))
         # os.system("del {} test.yuv".format(av1File))
         para1 = encPara.replace("cqlevel",str(cq))
-        os.system(ENC+para1.replace("test.mp4",av1File))
-        os.system(DEC+decPara.replace("test.mp4",av1File))
+        os.system(FFMPEG+" "+para1.replace(mp4,av1File))
+        os.system(FFMPEG+" "+decPara.replace(mp4,av1File))
         os.system(access)
-        psnr = getData("2.txt","average:[0-9\.]*")
+        psnr = getData(STDERR_TXT,"average:[0-9\.]*")
         # ret = os.popen(access).readlines
         # print(ret)
         size =os.path.getsize(av1File)
@@ -163,6 +176,7 @@ def makeBD265(frameNumber=100,fps=25,qplist=[10,20,30,40,50]):
 
 if __name__=="__main__":
     fn=100
+    os.makedirs(tempfilepath,exist_ok=True)
     # R3,PSNR3 = makeBDaom(frameNumber=fn)
     R3,PSNR3 = makeBDccAv1(frameNumber=fn)
     R1,PSNR1 = makeBD264(frameNumber=fn,qplist=[10,20,30,40,50])
