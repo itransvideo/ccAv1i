@@ -17,14 +17,13 @@
 #include "cc_video_frame.h"
 #include "cc_bitrate_control.h"
 
+#if DUMP_BITSTREAM
 FILE *dumpBitstream=NULL;
-FILE *dumpData=NULL;
-int counter1=0;
-
-#if (DEBUG_MODE==1)
-FILE *debugData_spec = NULL;
-FILE *debugData_colormap_spec = NULL;
 #endif
+#if DUMP_DATA
+FILE *dumpData=NULL;
+#endif
+int counter1=0;
 
 #if (DEBUG_MODE==2)
 FILE *debugData = NULL;
@@ -99,8 +98,10 @@ ccAv1_s *ccAv1)
         }
     }else{
         {
+#if DUMP_DATA
 //            fprintf(dumpData,"%d,%d,%d\n", (block_y)>>2, (block_x)>>2, bsize);
 //            fflush(dumpData);
+#endif
         }
 
         cc_encode_block(block_x,block_y,block_size,ccAv1);
@@ -192,10 +193,6 @@ int cc_encode_frame(
     ccAv1->encoding_stage = 1;
     
     cc_clear_context(ccAv1);
-    for(int i=0;i<(ccAv1->mi_width)*(ccAv1->mi_height);i++)
-    {
-        memset(ccAv1->mi_grid_base[i],0,sizeof(MB_MODE_INFO));
-    }
 
     // init frame level
     cc_zero_above_context(ccAv1,0,ccAv1->mi_width,0);
@@ -217,13 +214,14 @@ int cc_encode_frame(
     ccAv1->fc->nmvc = default_nmv_context;
     ccAv1->fc->ndvc = default_nmv_context;
 
-    
+#if DUMP_DATA
     if(1)
     {
         fprintf(dumpData,"primary_ref_frame %d,ref_frame_flags %d,refresh_frame_flags %d\n", ccAv1->features.primary_ref_frame, ccAv1->ref_frame_flags, ccAv1->current_frame.refresh_frame_flags);
         fflush(dumpData);
 
     }
+#endif
 
 //    ccAv1->current_frame.refresh_frame_flags = 2;
     ccAv1->tile_ctx = ccAv1->fc;
@@ -312,6 +310,11 @@ void cc_clear_context(ccAv1_s* pccAv1)
     memset(coeff_buf_pool->entropy_ctx,0,sizeof(*coeff_buf_pool->entropy_ctx) *
                                num_tcoeffs / txb_unit_size);
     
+    for(int i=0;i<(pccAv1->mi_width)*(pccAv1->mi_height);i++)
+    {
+        memset(pccAv1->mi_grid_base[i],0,sizeof(MB_MODE_INFO));
+    }
+
 }
 static void cc_alloc_txb_buf(ccAv1_s *pccAv1) {
   CoeffBufferPool *coeff_buf_pool = &pccAv1->coeff_buffer_pool;
@@ -1240,13 +1243,7 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
 }
 uint8_t getFrameType(ccAv1_s *enc_handle,int counter)
 {
-    FRAME_TYPE frame_type;
-#if (DEBUG_MODE==1)
-    if(debugData_spec!=NULL){
-        fread(&frame_type,1,sizeof(FRAME_TYPE),debugData_spec);
-        return frame_type;
-    }
-#endif
+    FRAME_TYPE frame_type=INTER_FRAME;
 #if (DEBUG_MODE==2)
     if(debugData!=NULL){
         fread(&frame_type,1,sizeof(FRAME_TYPE),debugData);
@@ -1254,20 +1251,18 @@ uint8_t getFrameType(ccAv1_s *enc_handle,int counter)
     }
 #endif
 
-    if(counter%100==0)
-        return KEY_FRAME;
-    return INTER_FRAME;
+    if(counter%100==0){
+        frame_type = KEY_FRAME;
+    }
+    return frame_type;
 }
 
-extern int main_(int argc, const char * argv[]);
-int main(int argc, const char * argv_[]) {
-//    main_(argc, argv);
-//    return 0;
-//    FILE *fp_input_yuv = fopen("../../BasketballPass.yuv","r");
-//    int width=416,height=240;
-    char **argv, **argi;
+
+
+int main(int argc, const char * argv[]) {
+    
     struct ccAv1EncoderConfig global;
-    argv = argv_dup(argc - 1, argv_ + 1);
+
     parse_global_config(&global, &argv);
     
     int width= global.width;
@@ -1275,39 +1270,36 @@ int main(int argc, const char * argv_[]) {
     int fix_q=-1;
     char tempfile[1000];
     
-    int err ,frameNumber=10,bitrate;
+    int err ,bitrate;
     unsigned int yuv_size = (unsigned int)(width*height*1.5);
     unsigned char *ucp_stream=(unsigned char *)malloc(1024*10);
-//    void *enc_handle;
+
     ccAv1_s *enc_handle;
     int counter = 0;
     
     bitrate = global.target_bitrate;
-    frameNumber = global.framelimit;
     fix_q = global.cq_level;
     
-    // input file "/Users/wangkai/Documents/work/myprogram/ccAv1/cc_av1_v2/BasketballPass1.yuv"
-    FILE *fp_input_yuv = fopen(argv[0],"r");
+    FILE *fp_input_yuv = fopen(argv[argc-1],"r");
 
-//    sprintf(recon_yuv_name, "/Users/wangkai/Documents/work/temp/recon_%dx%d.yuv", width,height);
     sprintf(tempfile,"%s%s",global.temppath,"ccav1_rec.yuv");
     FILE *fp_output_yuv = fopen(tempfile,"w");
     
-    unsigned char *ucp_yuv_frame = (unsigned char*)malloc(yuv_size);
-    
-    // output file "/Users/wangkai/Documents/work/aom/myFile.ivf"
     FILE *outputFile = fopen(global.outputfile,"w");
-    
+#if DUMP_BITSTREAM
     if(dumpBitstream==NULL)
     {
         sprintf(tempfile,"%s%s",global.temppath,"dumpBitStream_my.txt");
         dumpBitstream = fopen(tempfile,"w+");
     }
+#endif
+#if DUMP_DATA
     if(dumpData==NULL)
     {
         sprintf(tempfile,"%s%s",global.temppath,"dumpData_my.txt");
         dumpData = fopen(tempfile,"w+");
     }
+#endif
     if(enc_dec_debug==NULL)
     {
         sprintf(tempfile,"%s%s",global.temppath,"enc_debug.txt");
@@ -1327,26 +1319,7 @@ int main(int argc, const char * argv_[]) {
         debugData_colormap = fopen(tempfile,"r");
     }
 #endif
-#if (DEBUG_MODE==1)
-    if(debugData_spec==NULL)
-    {
-        char fname[500];
-        for(int i=0;i<argc;i++)
-        {
-            if(strlen(argv_[i])<10) continue;
-            if(strncmp(argv_[i],"--cq-level",10)==0)
-            {
-                sprintf(fname, strcat(global.temppath,"spec%s"),argv_[i]);
-                debugData_spec=fopen(fname,"r");
-                sprintf(fname, strcat(global.temppath,"color_spec%s"),argv_[i]);
-                debugData_colormap_spec=fopen(fname,"r");
-                printf("open file %s\n",fname);
-                break;
-            }
-        }
-    }
-    
-#endif
+
     struct aom_codec_enc_cfg cfg;
     cfg.g_h=height;
     cfg.g_w=width;
@@ -1363,26 +1336,20 @@ int main(int argc, const char * argv_[]) {
 
     
     enc_handle = cc_encode_init(width,height,ucp_stream);
-    enc_handle->target_bandwidth = bitrate*1000;
-    enc_handle->starting_buffer_level = enc_handle->target_bandwidth*4;
-    enc_handle->optimal_buffer_level = enc_handle->target_bandwidth*5;
-    enc_handle->bits_off_target = enc_handle->starting_buffer_level;
-    enc_handle->features.allow_screen_content_tools = true;
     
+    enc_handle->target_bandwidth = bitrate*1000;
     pEncoding_stage=&enc_handle->encoding_stage;
 
-    
     cc_encoder_set(enc_handle);
     av1_rc_init_minq_luts();
     
+    unsigned char *ucp_yuv_frame = (unsigned char*)malloc(yuv_size);
     while(yuv_size==fread(ucp_yuv_frame,1,yuv_size,fp_input_yuv))
     {
-        if(1)
-        {
-            fprintf(dumpBitstream,"frame: %d\n",counter);
-            fflush(dumpBitstream);
-        }
-
+#if DUMP_BITSTREAM
+        fprintf(dumpBitstream,"frame: %d\n",counter);
+        fflush(dumpBitstream);
+#endif
         if(counter>=250)
             printf("");
         if(getFrameType(enc_handle,counter)==KEY_FRAME)
@@ -1501,7 +1468,7 @@ int main(int argc, const char * argv_[]) {
 //        fwrite(tile_data_curr,1,pack_bs_params.curr_tg_hdr_size+(*pack_bs_params.total_size),outputFile);
 //        fwrite(enc_handle->w->buffer,1,enc_handle->w->pos,outputFile);
         printf("encode frame %d  q=%d factor=%.5f,%.5f\n",counter++, enc_handle->quant_params.base_qindex,enc_handle->rate_correction_factors[3],enc_handle->rate_correction_factors[0]);
-        if (counter>=frameNumber) break;
+        if (counter>=global.framelimit) break;
         enc_handle->total_frame_counter++;
     }
     
@@ -1513,9 +1480,14 @@ int main(int argc, const char * argv_[]) {
     free(ucp_stream);
     fclose(fp_input_yuv);
     fclose(fp_output_yuv);
-    if(dumpBitstream!=NULL)fclose(dumpBitstream);
+#if DUMP_BITSTREAM
+    if(dumpBitstream!=NULL)
+        fclose(dumpBitstream);
+#endif
 #if (DEBUG_MODE==2)
     if(debugData!=NULL)fclose(debugData);
 #endif
+#if DUMP_DATA
     if(dumpData!=NULL)fclose(dumpData);
+#endif
 }

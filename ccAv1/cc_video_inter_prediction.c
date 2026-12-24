@@ -14,14 +14,13 @@
 #include "av1/encoder/encodetxb.h"
 #include "cc_write_bitstream.h"
 
-
+#if DUMP_DATA
 extern FILE *dumpData;
+#endif
 #if (DEBUG_MODE==2)
 extern FILE *debugData;
-#endif
 extern FILE *debugData_colormap;
-extern FILE *debugData_colormap_spec;
-extern FILE *debugData_spec;
+#endif
 extern FILE *enc_dec_debug;
 
 extern const BLOCK_SIZE ss_size_lookup[BLOCK_SIZES_ALL][2][2];
@@ -98,6 +97,10 @@ void cc_write_intra_prediction_modes_inter(ccAv1_s *ccAv1, int block_x,int block
     if((ccAv1->features.allow_screen_content_tools==true)&&(block_size>=8))
     {
         cc_write_palette_mode_info(ccAv1, block_x,block_y,block_size);
+    }
+    if((ccAv1->mi_grid_base[p4x4]->mode==DC_PRED)&&(ccAv1->seq_params.enable_filter_intra))
+    {
+        cc_write_filter_intra_mode_info(ccAv1,block_x,block_y,block_size);
     }
 
 }
@@ -798,9 +801,9 @@ int inter_prediction(
 
 //    printf("mb: %d,%d\n",block_x>>2,block_y>>2);
 
-    if((block_x==48)&&(block_y==32))
+    if((block_x==60)&&(block_y==26))
         printf("");
-    if((block_x==66*4)&&(block_y==26*4))
+    if((block_x==60*4)&&(block_y==26*4))
         printf("");
     if((block_x==40*4)&&(block_y==46*4))
         printf("");
@@ -851,13 +854,6 @@ int inter_prediction(
                         &palette_mode_info_t,debugData,debugData_colormap);
                 }
 #endif
-#if (DEBUG_MODE==1)
-                if(debugData_spec!=NULL)
-                {
-                    read_inter_encode_info(ccAv1,block_size,&skip_mode,&mbmi_mode, &mbmi_uv_mode,&skip_txfm,&is_inter,&mv,&ref_mv_idx,
-                        &palette_mode_info_t,debugData_spec,debugData_colormap_spec);
-                }
-#endif
             }
 
             if(!is_inter){
@@ -868,6 +864,12 @@ int inter_prediction(
                         cc_palette_tokenize_map(ccAv1,block_x,block_y,(block_size>>(i>0)), i);
                     }
                 }
+#if (DEBUG_MODE==2)
+                fread(&(mbmi->filter_intra_mode_info.use_filter_intra),1,1,debugData);
+                fread(&(mbmi->filter_intra_mode_info.filter_intra_mode),1,1,debugData);
+#endif
+                if(mbmi->filter_intra_mode_info.use_filter_intra==0)
+                    mbmi->filter_intra_mode_info.filter_intra_mode = FILTER_INTRA_MODES;
 
             }
 
@@ -1067,7 +1069,7 @@ int inter_prediction(
                     else{
 
                     build_intra_predictors(pblock,ref_stride,pblock,dst_stride,
-                                           DC_PRED,0,FILTER_INTRA_MODES,tx_size,1,n_top_px>>(plane>0),-1,n_left_px>>(plane>0),-1,0);
+                                           DC_PRED,0,mbmi->filter_intra_mode_info.filter_intra_mode,tx_size,1,n_top_px>>(plane>0),-1,n_left_px>>(plane>0),-1,0);
                     }
                 }
 
@@ -1081,7 +1083,7 @@ int inter_prediction(
                 
                 av1_subtract_block(bd_info, tx1d_height, tx1d_width, src_diff, diff_stride,
                                    src, src_stride, pblock, dst_stride);
-                
+#if DUMP_DATA
                 if(0)
                 {
                     const int txw = tx1d_width;
@@ -1097,6 +1099,7 @@ int inter_prediction(
                     }
                     fflush(dumpData);
                 }
+#endif
                 TX_TYPE tx_type = DCT_DCT;
                 TxfmParam txfm_param;
                 QUANT_PARAM quant_param;
@@ -1139,7 +1142,7 @@ int inter_prediction(
                 
                 quant_func_list[quant_param.xform_quant_idx](
                     coeff, n_coeffs, p, qcoeff, dqcoeff, eob, scan_order, &quant_param);
-                
+#if DUMP_DATA
                 if(0)
                 {
                     const int txw = tx_size_wide[tx_size];
@@ -1155,7 +1158,7 @@ int inter_prediction(
                     }
                     fflush(dumpData);
                 }
-
+#endif
                 memcpy(coeff,qcoeff,sizeof(tran_low_t)*4096);
                 
 

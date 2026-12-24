@@ -20,7 +20,8 @@
 //2: read from debugData
 //3: autonomous mode
 
-#define DEBUG_MODE 2
+#define DEBUG_MODE 3
+
 
 typedef struct _ccAv1_SB_s ccAv1_SB_s;
 typedef struct _ccAv1_s ccAv1_s;

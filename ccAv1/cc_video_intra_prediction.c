@@ -16,13 +16,13 @@
 #include "cc_video_enc.h"
 #include "cc_write_bitstream.h"
 
+#if DUMP_DATA
 extern FILE *dumpData;
+#endif
 #if (DEBUG_MODE==2)
 extern FILE *debugData;
 extern FILE *debugData_colormap;
 #endif
-extern FILE *debugData_spec;
-extern FILE *debugData_colormap_spec;
 
 const BLOCK_SIZE ss_size_lookup[BLOCK_SIZES_ALL][2][2] = {
   //  ss_x == 0      ss_x == 0          ss_x == 1      ss_x == 1
@@ -207,6 +207,7 @@ void read_intra_encode_info(
                 fread(&ccAv1->color_index_map[i][k],1,sizeof(uint8_t),fp_colormap);
         }
     }
+    
 }
 void cc_fill_centroids(unsigned char *pblock, int src_stride, int block_size,int16_t * centroids,int16_t *cent_num)
 {
@@ -336,7 +337,7 @@ int intra_prediction(
     const int txhpx = tx_size_high[tx_size];
     int sbcounter =ccAv1->pccAv1_SB->sb_y*ccAv1->SB_width+ccAv1->pccAv1_SB->sb_x;
 
-    if((block_x==16)&&(block_y==0))
+    if((block_x==0)&&(block_y==24))
         printf("");
     if((block_x==40*4)&&(block_y==46*4))
         printf("");
@@ -370,6 +371,7 @@ int intra_prediction(
             UV_PREDICTION_MODE mbmi_uv_mode=UV_DC_PRED;
             memset(mbmi->palette_mode_info.palette_colors,0, sizeof(uint16_t)*3*PALETTE_MAX_SIZE);
             PALETTE_MODE_INFO palette_mode_info_t={0};
+            mbmi->filter_intra_mode_info.filter_intra_mode = FILTER_INTRA_MODES;
 
 #if (DEBUG_MODE==3)
 //            findIntraPredictMode(ccAv1,block_x,block_y,block_size,&mbmi_mode,&mbmi_uv_mode,&palette_mode_info_t);
@@ -381,13 +383,10 @@ int intra_prediction(
                 if(debugData!=NULL){
                     read_intra_encode_info(ccAv1,block_size,&mbmi_mode, &mbmi_uv_mode,
                         &palette_mode_info_t,debugData,debugData_colormap);
-                }
-#endif
-#if (DEBUG_MODE==1)
-                if(debugData_spec!=NULL)
-                {
-                    read_intra_encode_info(ccAv1,block_size,&mbmi_mode, &mbmi_uv_mode,
-                        &palette_mode_info_t,debugData_spec,debugData_colormap_spec);
+                    fread(&(mbmi->filter_intra_mode_info.use_filter_intra),1,1,debugData);
+                    fread(&(mbmi->filter_intra_mode_info.filter_intra_mode),1,1,debugData);
+                    if(mbmi->filter_intra_mode_info.use_filter_intra==0)
+                        mbmi->filter_intra_mode_info.filter_intra_mode = FILTER_INTRA_MODES;
                 }
 #endif
             }
@@ -409,7 +408,6 @@ int intra_prediction(
                     ccAv1->mi_grid_base[p4x4+i+j*ccAv1->mi_grid_base_stride]->tx_size =tx_size;
                     ccAv1->mi_grid_base[p4x4+i+j*ccAv1->mi_grid_base_stride]->ref_frame[0]=INTRA_FRAME;
                     ccAv1->mi_grid_base[p4x4+i+j*ccAv1->mi_grid_base_stride]->palette_mode_info =  palette_mode_info_t;
-
                 }
 
             cc_write_skip(ccAv1,block_x,block_y);
@@ -459,7 +457,7 @@ int intra_prediction(
                 }
                 else{
                     build_intra_predictors(pblock,ref_stride,pblock,dst_stride,
-                                           DC_PRED,0,FILTER_INTRA_MODES,tx_size,1,n_top_px>>(plane>0),-1,n_left_px>>(plane>0),-1,0);
+                                           DC_PRED,0,mbmi->filter_intra_mode_info.filter_intra_mode,tx_size,1,n_top_px>>(plane>0),-1,n_left_px>>(plane>0),-1,0);
                 }
                 int16_t src_diff[4096],diff_stride=64;
                 const BitDepthInfo bd_info={8,0};
@@ -470,7 +468,7 @@ int intra_prediction(
                 
                 av1_subtract_block(bd_info, tx1d_height, tx1d_width, src_diff, diff_stride,
                                    src, src_stride, pblock, dst_stride);
-                
+#if DUMP_DATA
                 if(0)
                 {
                     const int txw = tx1d_width;
@@ -486,6 +484,7 @@ int intra_prediction(
                     }
                     fflush(dumpData);
                 }
+#endif
                 TX_TYPE tx_type = DCT_DCT;
                 TxfmParam txfm_param;
                 QUANT_PARAM quant_param;
@@ -531,7 +530,7 @@ int intra_prediction(
                 
                 quant_func_list[quant_param.xform_quant_idx](
                     coeff, n_coeffs, p, qcoeff, dqcoeff, eob, scan_order, &quant_param);
-                
+#if DUMP_DATA
                 if(0)
                 {
                     const int txw = tx_size_wide[tx_size];
@@ -547,7 +546,7 @@ int intra_prediction(
                     }
                     fflush(dumpData);
                 }
-
+#endif
                 memcpy(coeff,qcoeff,sizeof(tran_low_t)*4096);
                 
 

@@ -9,8 +9,10 @@
 #include "cc_video_enc.h"
 #include "av1/encoder/encodetxb.h"
 
+#if DUMP_BITSTREAM
 extern FILE *dumpBitstream;
 extern int counter1;
+#endif
 
 extern  void write_intra_y_mode_kf(FRAME_CONTEXT *frame_ctx,
                                              const MB_MODE_INFO *mi,
@@ -103,14 +105,15 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
         tx_size, is_inter, false);
     const int eset =
         get_ext_tx_set(tx_size, is_inter, false);
-
-
+    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+#if DUMP_BITSTREAM
     if(0)
     {
         fprintf(dumpBitstream,"txs_ctx %d, txb_skip_ctx %d eob %d\n",txs_ctx,txb_skip_ctx,eob);
         fflush(dumpBitstream);
     }
-
+#endif
+    
   aom_write_symbol(ccAv1->w, eob == 0, ec_ctx->txb_skip_cdf[txs_ctx][txb_skip_ctx], 2);
   if (eob == 0) return;
 
@@ -131,9 +134,15 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
 
           }
           else{
+              PREDICTION_MODE intra_dir;
+              if (mbmi->filter_intra_mode_info.use_filter_intra)
+                intra_dir =
+                    fimode_to_intradir[mbmi->filter_intra_mode_info.filter_intra_mode];
+              else
+                  intra_dir =DC_PRED;
           aom_write_symbol(
                            ccAv1->w, av1_ext_tx_ind[tx_set_type][tx_type],
-              ec_ctx->intra_ext_tx_cdf[eset][square_tx_size][DC_PRED],
+              ec_ctx->intra_ext_tx_cdf[eset][square_tx_size][intra_dir],
               av1_num_ext_tx_set[tx_set_type]);
           }
       }
@@ -243,12 +252,13 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
       if (c == 0) {
         const int dc_sign_ctx =
             (entropy_ctx[block] >> DC_SIGN_CTX_SHIFT) & DC_SIGN_CTX_MASK;
+#if DUMP_BITSTREAM
           if(0)
           {
               fprintf(dumpBitstream,"plane_type %d, dc_sign_ctx %d \n",plane_type,dc_sign_ctx);
               fflush(dumpBitstream);
           }
-
+#endif
         aom_write_symbol(ccAv1->w, sign, ec_ctx->dc_sign_cdf[plane_type][dc_sign_ctx],
                          2);
       } else {
@@ -411,11 +421,20 @@ void cc_write_filter_intra_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int
 {
     int p4x4=((block_x)>>2)+((block_y)>>2)*(ccAv1->pRecon_frame->width[0]>>2);
     MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
-
+    
+    if(mbmi->palette_mode_info.palette_size[0]>0)
+        return;
     if((mbmi->mode==DC_PRED) &&(block_size <= 32))
     {
         aom_write_symbol(ccAv1->w, mbmi->filter_intra_mode_info.use_filter_intra,
                          ccAv1->tile_ctx->filter_intra_cdfs[mbmi->bsize], 2);
+        if (mbmi->filter_intra_mode_info.use_filter_intra) {
+          const FILTER_INTRA_MODE mode =
+              mbmi->filter_intra_mode_info.filter_intra_mode;
+          aom_write_symbol(ccAv1->w, mode, ccAv1->tile_ctx->filter_intra_mode_cdf,
+                           FILTER_INTRA_MODES);
+        }
+
     }
 }
 int cc_get_palette_mode_ctx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size) {
@@ -572,7 +591,7 @@ void cc_write_palette_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int bloc
 
     const PALETTE_MODE_INFO *const pmi = &mbmi->palette_mode_info;
     
-    if((block_x==144)&&(block_y==48))
+    if((block_x==0)&&(block_y==24))
         printf("");
     
     if (mbmi->mode == DC_PRED) {

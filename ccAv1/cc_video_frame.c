@@ -41,11 +41,12 @@ extern int kf_high_motion_minq_8[QINDEX_RANGE];
 extern int cc_encode_SB(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
 extern BLOCK_SIZE getBsize(int block_size);
 
+#if DUMP_DATA
 extern FILE *dumpData;
+#endif
 #if (DEBUG_MODE==2)
 extern FILE *debugData;
 #endif
-extern FILE *debugData_spec;
 
 void cc_updata_ref_frame(ccAv1_s *ccAv1)
 {
@@ -107,6 +108,11 @@ int cc_write_sequence_header(ccAv1_s *ccAv1,uint8_t *dst, int *headerLength)
 int cc_encoder_set(ccAv1_s *ccAv1)
 {
 //    ccAv1->quant_params.base_qindex = 32;
+    ccAv1->starting_buffer_level = ccAv1->target_bandwidth*4;
+    ccAv1->optimal_buffer_level = ccAv1->target_bandwidth*5;
+    ccAv1->bits_off_target = ccAv1->starting_buffer_level;
+    ccAv1->features.allow_screen_content_tools = true;
+
     ccAv1->show_frame = 1;
     ccAv1->superres_scale_denominator = SCALE_NUMERATOR;
     ccAv1->superres_upscaled_width = ccAv1->render_width =  ccAv1->width;
@@ -195,6 +201,7 @@ int cc_inter_frame_update_refframes(ccAv1_s *ccAv1)
         primary_ref_frame = ref_frame - LAST_FRAME;
       }
     }
+#if DUMP_DATA
     if(1)
     {
         fprintf(dumpData,"remapped_ref_idx:\n" );
@@ -204,7 +211,7 @@ int cc_inter_frame_update_refframes(ccAv1_s *ccAv1)
         fflush(dumpData);
 
     }
-
+#endif
     ccAv1->features.primary_ref_frame=primary_ref_frame;
     
     return 0;
@@ -216,6 +223,7 @@ void cc_init_ref_map_pair(
     memset(ref_frame_map_pairs, -1, sizeof(*ref_frame_map_pairs) * REF_FRAMES);
     return;
   }
+#if DUMP_DATA
     if(1)
     {
         fprintf(dumpData,"ref_frame_map :\n");
@@ -227,7 +235,7 @@ void cc_init_ref_map_pair(
         fprintf(dumpData,"\n");
         fflush(dumpData);
     }
-
+#endif
   memset(ref_frame_map_pairs, 0, sizeof(*ref_frame_map_pairs) * REF_FRAMES);
   for (int map_idx = 0; map_idx < REF_FRAMES; map_idx++) {
     // Get reference frame buffer.
@@ -349,11 +357,12 @@ void cc_assign_frame_buffer_p(RefCntBuffer **lhs_ptr,
     assert(old_ptr->ref_count > 0);
     // One less reference to the buffer at 'old_ptr', so decrease ref count.
     --old_ptr->ref_count;
+#if DUMP_DATA
       if(1)
       {
       fprintf(dumpData,"assign_frame_buffer_p: old_ptr->ref_count %d :\n",old_ptr->ref_count);
       }
-
+#endif
   }
 
   *lhs_ptr = rhs_ptr;
@@ -392,11 +401,12 @@ int cc_assign_cur_frame_new_fb(ccAv1_s *ccAv1)
 {
     if (ccAv1->cur_frame != NULL) {
       --ccAv1->cur_frame->ref_count;
+#if DUMP_DATA
         if(1)
         {
         fprintf(dumpData,"assign_cur_frame_new_fb: cur_frame->ref_count %d :\n",ccAv1->cur_frame->ref_count);
         }
-
+#endif
         ccAv1->cur_frame = NULL;
     }
 
@@ -418,6 +428,7 @@ int cc_get_free_ref_map_index(RefFrameMapPair ref_map_pairs[REF_FRAMES]) {
 int cc_av1_get_refresh_frame_flags(ccAv1_s *ccAv1,RefFrameMapPair ref_frame_map_pairs[REF_FRAMES])
 {
     int refresh_mask = 0;
+#if DUMP_DATA
     if(0)
     {
         fprintf(dumpData,"av1_get_refresh_frame_flags: ref_map_pairs");
@@ -426,6 +437,7 @@ int cc_av1_get_refresh_frame_flags(ccAv1_s *ccAv1,RefFrameMapPair ref_frame_map_
         fprintf(dumpData,"\n");
 
     }
+#endif
     if (ccAv1->update_type[ccAv1->gf_frame_index] == KF_UPDATE)
     {
         ccAv1->current_frame.refresh_frame_flags  = SELECT_ALL_BUF_SLOTS;
@@ -515,11 +527,12 @@ int cc_release_scaled_references(ccAv1_s *ccAv1)
       RefCntBuffer *const buf = ccAv1->scaled_ref_buf[i];
       if (buf != NULL) {
         --buf->ref_count;
+#if DUMP_DATA
           if(1)
           {
           fprintf(dumpData,"cc_release_scaled_references: buf->ref_count %d :\n",buf->ref_count);
           }
-
+#endif
         ccAv1->scaled_ref_buf[i] = NULL;
       }
     }
@@ -915,11 +928,6 @@ PARTITION_TYPE cc_get_partition(
 #if (DEBUG_MODE==2)
         if(debugData!=NULL){
             fread(&partition,1,sizeof(PARTITION_TYPE),debugData);
-        }
-#endif
-#if (DEBUG_MODE==1)
-        if(debugData_spec!=NULL){
-            fread(&partition,1,sizeof(PARTITION_TYPE),debugData_spec);
         }
 #endif
     }
