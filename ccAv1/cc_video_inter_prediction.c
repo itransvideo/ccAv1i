@@ -920,7 +920,6 @@ int inter_prediction(
                     int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
                     ccAv1->mi_grid_base[idx]->mode =mbmi_mode;
                     ccAv1->mi_grid_base[idx]->uv_mode =mbmi_uv_mode;
-                    ccAv1->mi_grid_base[idx]->skip_txfm =skip_txfm;
                     ccAv1->mi_grid_base[idx]->bsize =bsize;
                     ccAv1->mi_grid_base[idx]->tx_size =tx_size;
                     ccAv1->mi_grid_base[idx]->ref_frame[0]=is_inter?LAST_FRAME:INTRA_FRAME;
@@ -928,16 +927,108 @@ int inter_prediction(
                     ccAv1->mi_grid_base[idx]->mv[0].as_mv.col =mv.col;
                     ccAv1->mi_grid_base[idx]->mv[0].as_mv.row =mv.row;
                     ccAv1->mi_grid_base[idx]->palette_mode_info =  palette_mode_info_t;
-
                 }
-//            int is_inter = ccAv1->mi_grid_base[p4x4]->ref_frame[0]>INTRA_FRAME;
+
+            tran_low_t saved_qcoeff[3][4096];
+            tran_low_t saved_dqcoeff[3][4096];
+            uint16_t saved_eob[3] = {0,0,0};
+            uint8_t saved_ent[3] = {0,0,0};
+            TX_SIZE plane_tx[3] = {0,0,0};
+            int block_skip = 1;
+            const TX_SIZE luma_tx_size = AOMMIN(TX_64X64, max_txsize_lookup[bsize]);
+
+            for (int plane = 0; plane < num_planes; ++plane)
+            {
+                int pixel_offset = ccAv1->pccAv1_SB->pixel_offset[plane];
+                int block_y_pixel = ((block_y+j1)>>(plane>0));
+                int block_x_pixel = ((block_x+i1)>>(plane>0));
+                unsigned char *pYUV = ccAv1->pRecon_frame->frame[plane];
+                unsigned char *pblock = pYUV+block_y_pixel*ccAv1->pRecon_frame->stride[plane]+block_x_pixel;
+                dst_stride = ref_stride = ccAv1->pRecon_frame->stride[plane];
+
+                TX_SIZE this_tx = luma_tx_size;
+                if (plane>0) this_tx = max_txsize_rect_lookup[ss_size_lookup[bsize][plane>0][plane>0]];
+                plane_tx[plane] = this_tx;
+
+                if (is_inter)
+                {
+                    uint8_t *src;
+                    int src_stride;
+                    SubpelParams subpel_params;
+                    InterPredParams inter_pred_params;
+                    struct buf_2d pre_buf;
+                    struct scale_factors sf={16384,16384,1024,1024};
+                    int_interpfilters interp_filters={0};
+
+                    pre_buf.width = ccAv1->pRef_frame->width[plane];
+                    pre_buf.height = ccAv1->pRef_frame->height[plane];
+                    pre_buf.stride = ccAv1->pRef_frame->stride[plane];
+                    pre_buf.buf = ccAv1->pRef_frame->frame[plane];
+                    pre_buf.buf0 = ccAv1->pRef_frame->frame[plane];
+
+                    av1_init_inter_params(&inter_pred_params, txhpx>>(plane>0), txwpx>>(plane>0), block_y_pixel, block_x_pixel,
+                                          (plane>0), (plane>0), 8, 0, 0, &sf, &pre_buf, interp_filters);
+                    inter_pred_params.conv_params = get_conv_params_no_round(0, plane, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+                    enc_calc_subpel_params(&mbmi->mv[0].as_mv, &inter_pred_params, &src, &subpel_params, &src_stride);
+                    av1_make_inter_predictor(src, src_stride, pblock, dst_stride, &inter_pred_params, &subpel_params);
+                }
+                else
+                {
+                    if(mbmi->palette_mode_info.palette_size[plane>0]>0){
+                        intra_palette_prediction(ccAv1,block_x,block_y,block_size>>(plane>0),plane,pblock,dst_stride);
+                    } else {
+                        build_intra_predictors(pblock,ref_stride,pblock,dst_stride,
+                                               DC_PRED,0,mbmi->filter_intra_mode_info.filter_intra_mode,this_tx,1,n_top_px>>(plane>0),-1,n_left_px>>(plane>0),-1,0);
+                    }
+                }
+
+                int16_t src_diff[4096], diff_stride=64;
+                const BitDepthInfo bd_info={8,0};
+                int tx1d_height = txhpx>>(plane>0);
+                int tx1d_width = txwpx>>(plane>0);
+                unsigned char *src = ccAv1->pCur_frame->frame[plane]+block_y_pixel*ccAv1->pCur_frame->stride[plane]+block_x_pixel;
+                int src_stride = ccAv1->pCur_frame->stride[plane];
+                av1_subtract_block(bd_info, tx1d_height, tx1d_width, src_diff, diff_stride, src, src_stride, pblock, dst_stride);
+
+                tran_low_t tmp_coeff[4096];
+                TxfmParam txfm_param;
+                QUANT_PARAM quant_param;
+                txfm_param.tx_type = DCT_DCT;
+                txfm_param.tx_size = this_tx;
+                txfm_param.lossless = 0;
+                txfm_param.tx_set_type = av1_get_ext_tx_set_type(this_tx, is_inter, false);
+                txfm_param.bd = 8;
+                txfm_param.is_hbd = 0;
+                av1_setup_quant(this_tx, 0, 1, 0, &quant_param);
+                av1_fwd_txfm(src_diff, tmp_coeff, diff_stride, &txfm_param);
+
+                const SCAN_ORDER *const scan_order = get_scan(this_tx, DCT_DCT);
+                const int n_coeffs = av1_get_max_eob(this_tx);
+                struct macroblock_plane p[3];
+                cc_set_q_index(&(ccAv1->enc_quant_dequant_params), mbmi->current_qindex, p);
+                uint16_t eob_v = 0;
+                quant_func_list[quant_param.xform_quant_idx](tmp_coeff, n_coeffs, p, saved_qcoeff[plane], saved_dqcoeff[plane], &eob_v, scan_order, &quant_param);
+                saved_eob[plane] = eob_v;
+                if (eob_v != 0) block_skip = 0;
+
+                TXB_CTX txb_ctx;
+                BLOCK_SIZE plane_bsize = get_plane_block_size(bsize, plane>0, plane>0);
+                get_txb_ctx(plane_bsize, this_tx, plane,
+                            ccAv1->above_contexts.entropy[plane][0]+(block_x>>(2+(plane>0))),
+                            &(ccAv1->left_entropy_context[plane][(block_y>>(2+(plane>0)))%(16>>(plane>0))]) , &txb_ctx);
+                saved_ent[plane] = (txb_ctx.txb_skip_ctx | txb_ctx.dc_sign_ctx << DC_SIGN_CTX_SHIFT);
+            }
+
+            skip_txfm = (int8_t)block_skip;
+            for(int j=0;j<txhpx>>2;j++)
+                for(int i=0;i<txwpx>>2;i++)
+                    ccAv1->mi_grid_base[p4x4+i+j*ccAv1->mi_grid_base_stride]->skip_txfm = (uint8_t)block_skip;
+            mbmi->skip_txfm = (int8_t)block_skip;
+
             cc_write_skip_mode(ccAv1,block_x,block_y);
-            int skip =
-                mbmi->skip_mode ? 1 : cc_write_skip(ccAv1,block_x,block_y);
-//            cc_write_cdef(ccAv1,block_x,block_y);
+            int skip = mbmi->skip_mode ? 1 : cc_write_skip(ccAv1,block_x,block_y);
+            (void)skip;
             cc_write_delta_q_params(ccAv1,block_x,block_y);
-//            cc_write_intra_prediction_modes(ccAv1,block_x,block_y,block_size);
-//            cc_write_filter_intra_mode_info(ccAv1,block_x,block_y,block_size);
             if (!mbmi->skip_mode)
                 cc_write_is_inter(ccAv1,block_x,block_y,is_inter);
             if(is_inter)
@@ -956,24 +1047,15 @@ int inter_prediction(
                     }
                 }
                 cc_write_ref_frames(ccAv1,block_x,block_y,block_size);
-                
-                if((block_x==512)&&(block_y==480)&&(ccAv1->frame_number==47))
-                    printf("");
                 int16_t mode_ctx = cc_get_ref_mode_ctx(ccAv1,block_x,block_y,block_size);
-
                 mbmi->mv[0].as_mv.col=mv.col;
                 mbmi->mv[0].as_mv.row=mv.row;
-
                 cc_write_inter_mode(ccAv1,block_x,block_y,block_size, mode_ctx);
-
                 if ((mbmi_mode == NEWMV)|| have_nearmv_in_inter_mode(mbmi_mode))
-                {
                     cc_write_drl_idx(ccAv1,block_x,block_y,block_size);
-                }
                 if (mbmi_mode == NEWMV)
                 {
                     int_mv ref_mv = ccAv1->ref_mv_stack[ref_mv_idx].this_mv;
-                    
                     cc_av1_encode_mv(ccAv1,block_x,block_y,block_size,&ref_mv.as_mv);
                 }
             }
@@ -981,232 +1063,57 @@ int inter_prediction(
             {
                 cc_write_intra_prediction_modes_inter(ccAv1,block_x,block_y,block_size);
             }
-//            continue;//wangkai debug
             if(!is_inter)
             for (int plane = 0; plane < 2; ++plane)
             {
-                int pixel_offset =ccAv1->pccAv1_SB->pixel_offset[plane];
-                int block_y_pixel =((block_y+j1)>>(plane>0));
-                int block_x_pixel =((block_x+i1)>>(plane>0));
-                unsigned char *pYUV =ccAv1->pRecon_frame->frame[plane];
-                unsigned char *pblock =pYUV+block_y_pixel*ccAv1->pRecon_frame->stride[plane]+block_x_pixel;
-                dst_stride = ref_stride =ccAv1->pRecon_frame->stride[plane];
-                
-
                 if(mbmi->palette_mode_info.palette_size[plane>0]>0){
                     MapCdf map_pb_cdf = plane ? ccAv1->tile_ctx->palette_uv_color_index_cdf
                                               : ccAv1->tile_ctx->palette_y_color_index_cdf;
                     TokenExtra *tok = ccAv1->color_token[plane];
-                    
                     pack_map_tokens(ccAv1->w, &tok, mbmi->palette_mode_info.palette_size[plane>0],(block_size>>(plane>0)) * (block_size>>(plane>0)), map_pb_cdf);
-
                 }
             }
+
+            if(!block_skip && is_inter)
+                cc_write_tx_size_vartx(ccAv1,block_x,block_y,block_size);
+            cc_update_txfm_context(ccAv1,block_x,block_y);
+
             for (int plane = 0; plane < num_planes; ++plane)
             {
-                int pixel_offset =ccAv1->pccAv1_SB->pixel_offset[plane];
-                int block_y_pixel =((block_y+j1)>>(plane>0));
-                int block_x_pixel =((block_x+i1)>>(plane>0));
-                unsigned char *pYUV =ccAv1->pRecon_frame->frame[plane];
-                unsigned char *pblock =pYUV+block_y_pixel*ccAv1->pRecon_frame->stride[plane]+block_x_pixel;
-                dst_stride = ref_stride =ccAv1->pRecon_frame->stride[plane];
-                
-                if (plane>0){
-                    tx_size = max_txsize_rect_lookup[ss_size_lookup[bsize][plane>0][plane>0]];
-                }
-
-                
-                if(is_inter)
-                {
-                    uint8_t *src;
-                    int src_stride;
-                    SubpelParams subpel_params;
-                    InterPredParams inter_pred_params;
-                    struct buf_2d pre_buf;
-                    struct scale_factors sf={16384,16384,1024,1024};
-                    int_interpfilters interp_filters={0};
-                    
-                    pre_buf.width = ccAv1->pRef_frame->width[plane];
-                    pre_buf.height = ccAv1->pRef_frame->height[plane];
-                    pre_buf.stride = ccAv1->pRef_frame->stride[plane];
-                    pre_buf.buf = ccAv1->pRef_frame->frame[plane];
-                    pre_buf.buf0 = ccAv1->pRef_frame->frame[plane];
-                    
-                    av1_init_inter_params(&inter_pred_params, txhpx>>(plane>0), txwpx>>(plane>0), block_y_pixel, block_x_pixel,
-                                          (plane>0), (plane>0), 8,
-                                          0, 0, &sf, &pre_buf,
-                                          interp_filters);
-                    inter_pred_params.conv_params = get_conv_params_no_round(
-                        0, plane, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
-
-//                    MV  const src_mv={0,0};
-//                    uint8_t **mc_buf=NULL;
-                    
-                    enc_calc_subpel_params(&mbmi->mv[0].as_mv, &inter_pred_params, &src, &subpel_params, &src_stride);
-
-                    av1_make_inter_predictor(src, src_stride, pblock, dst_stride,
-                                             &inter_pred_params, &subpel_params);
-                    
-                    if(skip_txfm)
-                    {
-                        if (plane==0)
-                            cc_update_txfm_context(ccAv1,block_x,block_y);
-                        {
-                            memset(ccAv1->above_contexts.entropy[plane][0]+(block_x>>(2+(plane>0))),0,tx_size_wide_unit[tx_size]);
-                            memset(&(ccAv1->left_entropy_context[plane][(block_y>>(2+(plane>0)))%(16>>(plane>0))]),0,tx_size_high_unit[tx_size]);
-                        }
-//                        ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][(int)(pixel_offset/16)] =0;
-
-                        continue;
-                    }
-                }
-                else
-                {
-                    if(mbmi->palette_mode_info.palette_size[plane>0]>0){
-                        intra_palette_prediction(ccAv1,block_x,block_y,block_size>>(plane>0),plane,pblock,dst_stride);
-
-                    }
-                    else{
-
-                    build_intra_predictors(pblock,ref_stride,pblock,dst_stride,
-                                           DC_PRED,0,mbmi->filter_intra_mode_info.filter_intra_mode,tx_size,1,n_top_px>>(plane>0),-1,n_left_px>>(plane>0),-1,0);
-                    }
-                }
-
-                
-                int16_t src_diff[4096],diff_stride=64;
-                const BitDepthInfo bd_info={8,0};
-                int tx1d_height = txhpx>>(plane>0);
-                int tx1d_width = txwpx>>(plane>0);
-                unsigned char *src =ccAv1->pCur_frame->frame[plane]+block_y_pixel*ccAv1->pCur_frame->stride[plane]+block_x_pixel;
-                int src_stride =ccAv1->pCur_frame->stride[plane];
-                
-                av1_subtract_block(bd_info, tx1d_height, tx1d_width, src_diff, diff_stride,
-                                   src, src_stride, pblock, dst_stride);
-#if DUMP_DATA
-                if(0)
-                {
-                    const int txw = tx1d_width;
-                    const int txh = tx1d_height;
-
-                    for(int j=0;j<txh;j++)
-                    {
-                        for(int i=0;i<txw;i++)
-                        {
-                            fprintf(dumpData,"%5d-%5d=%5d,",src[j*src_stride+i],pblock[j*dst_stride+i], src_diff[j*diff_stride+i]);
-                        }
-                        fprintf(dumpData,"\n");
-                    }
-                    fflush(dumpData);
-                }
-#endif
-                TX_TYPE tx_type = DCT_DCT;
-                TxfmParam txfm_param;
-                QUANT_PARAM quant_param;
-                
-                txfm_param.tx_type = tx_type;
-                txfm_param.tx_size = tx_size;
-                txfm_param.lossless = 0;
-                txfm_param.tx_set_type =   av1_get_ext_tx_set_type(tx_size, is_inter, false);
-                txfm_param.bd = 8;
-                txfm_param.is_hbd = 0;
-
-                av1_setup_quant(tx_size, 0, 1,0, &quant_param);
-
+                int pixel_offset = ccAv1->pccAv1_SB->pixel_offset[plane];
+                int block_y_pixel = ((block_y+j1)>>(plane>0));
+                int block_x_pixel = ((block_x+i1)>>(plane>0));
+                unsigned char *pYUV = ccAv1->pRecon_frame->frame[plane];
+                unsigned char *pblock = pYUV+block_y_pixel*ccAv1->pRecon_frame->stride[plane]+block_x_pixel;
+                dst_stride = ccAv1->pRecon_frame->stride[plane];
+                TX_SIZE this_tx = plane_tx[plane];
                 tran_low_t *const coeff = ccAv1->coeff_buffer_base[sbcounter].tcoeff[plane] + pixel_offset;
 
-                
-                if(plane == 0)
-                {
-                    if(is_inter)
-                        cc_write_tx_size_vartx(ccAv1,block_x,block_y,block_size);
-                    else
-                        cc_write_selected_tx_size(ccAv1,block_x,block_y,block_size);
-
-                    cc_update_txfm_context(ccAv1,block_x,block_y);
-
-                }
-                av1_fwd_txfm(src_diff, coeff, diff_stride, &txfm_param);
-                
-                const SCAN_ORDER *const scan_order =
-                    get_scan(txfm_param.tx_size, txfm_param.tx_type);
-
-                tran_low_t qcoeff[4096];
-                tran_low_t dqcoeff[4096];
-                uint16_t *const eob = ccAv1->coeff_buffer_base[sbcounter].eobs[plane] + (int)(pixel_offset/16);
-                const int n_coeffs = av1_get_max_eob(txfm_param.tx_size);
-                struct macroblock_plane p[3];
-                int qindex = mbmi->current_qindex;
-
-                cc_set_q_index(&(ccAv1->enc_quant_dequant_params),qindex,p);
-                
-                quant_func_list[quant_param.xform_quant_idx](
-                    coeff, n_coeffs, p, qcoeff, dqcoeff, eob, scan_order, &quant_param);
-#if DUMP_DATA
-                if(0)
-                {
-                    const int txw = tx_size_wide[tx_size];
-                    const int txh = tx_size_high[tx_size];
-
-                    for(int j=0;j<txh;j++)
-                    {
-                        for(int i=0;i<txw;i++)
-                        {
-                            fprintf(dumpData,"%5d,",coeff[j*txw+i]);
-                        }
-                        fprintf(dumpData,"\n");
-                    }
-                    fflush(dumpData);
-                }
-#endif
-                memcpy(coeff,qcoeff,sizeof(tran_low_t)*4096);
-                
-
-                TxfmParam itxfm_param;
-                itxfm_param.tx_type = tx_type;
-                itxfm_param.tx_size = tx_size;
-                itxfm_param.eob = eob;
-                itxfm_param.lossless = 0;
-                itxfm_param.bd = 8;
-                itxfm_param.is_hbd = 0;
-                itxfm_param.tx_set_type = av1_get_ext_tx_set_type(itxfm_param.tx_size, false, 0);
-
-                av1_inv_txfm_add(dqcoeff, pblock,dst_stride, &itxfm_param);
-                
-        //        p->eobs[block] = eob;
-//                ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][(int)(pixel_offset/16)] = av1_get_txb_entropy_context(qcoeff, scan_order, *eob);
-                TXB_CTX txb_ctx;
-                BLOCK_SIZE plane_bsize = get_plane_block_size(bsize, plane>0, plane>0);
-                get_txb_ctx(plane_bsize, tx_size, plane,
-                            ccAv1->above_contexts.entropy[plane][0]+(block_x>>(2+(plane>0))),
-                            &(ccAv1->left_entropy_context[plane][(block_y>>(2+(plane>0)))%(16>>(plane>0))]) , &txb_ctx);
-                ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][(int)(pixel_offset/16)] =(txb_ctx.txb_skip_ctx|txb_ctx.dc_sign_ctx << DC_SIGN_CTX_SHIFT);
-                
-//                TX_SIZE txsize_ctx = get_txsize_entropy_ctx(tx_size);
-//                update_cdf(ccAv1->tile_ctx->txb_skip_cdf[txsize_ctx][txb_ctx.txb_skip_ctx],
-//                           *eob == 0, 2);
-
-                if(1)
-                {
-                    int start = aom_tell_size(ccAv1->w);
-                    cc_write_coeffs_txb(ccAv1, block_y+j1, block_x+i1, plane,
-                                       0, tx_size);
+                if (!block_skip) {
+                    TxfmParam itxfm_param;
+                    itxfm_param.tx_type = DCT_DCT;
+                    itxfm_param.tx_size = this_tx;
+                    itxfm_param.eob = saved_eob[plane];
+                    itxfm_param.lossless = 0;
+                    itxfm_param.bd = 8;
+                    itxfm_param.is_hbd = 0;
+                    itxfm_param.tx_set_type = av1_get_ext_tx_set_type(itxfm_param.tx_size, false, 0);
+                    av1_inv_txfm_add(saved_dqcoeff[plane], pblock, dst_stride, &itxfm_param);
                 }
 
-                if(0){
-                    for(int j=0;j<tx1d_height;j++){
-                        for(int i=0;i<tx1d_width;i++){
-                            pblock[j*dst_stride+i]=src[j*src_stride+i];
-                        }
-                    }
+                memcpy(coeff, saved_qcoeff[plane], sizeof(tran_low_t)*4096);
+                uint16_t *const eob_ptr = ccAv1->coeff_buffer_base[sbcounter].eobs[plane] + (int)(pixel_offset/16);
+                *eob_ptr = saved_eob[plane];
+                ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][(int)(pixel_offset/16)] = saved_ent[plane];
+
+                if (!block_skip) {
+                    cc_write_coeffs_txb(ccAv1, block_y+j1, block_x+i1, plane, 0, this_tx);
                 }
 
-                {
-                    uint8_t cul_level = av1_get_txb_entropy_context(qcoeff, scan_order, *eob);
-                    memset(ccAv1->above_contexts.entropy[plane][0]+(block_x>>(2+(plane>0))),cul_level,tx_size_wide_unit[tx_size]);
-                    memset(&(ccAv1->left_entropy_context[plane][(block_y>>(2+(plane>0)))%(16>>(plane>0))]),cul_level,tx_size_high_unit[tx_size]);
-                }
-
+                const SCAN_ORDER *const scan_order = get_scan(this_tx, DCT_DCT);
+                uint8_t cul_level = block_skip ? 0 : av1_get_txb_entropy_context(saved_qcoeff[plane], scan_order, saved_eob[plane]);
+                memset(ccAv1->above_contexts.entropy[plane][0]+(block_x>>(2+(plane>0))),cul_level,tx_size_wide_unit[this_tx]);
+                memset(&(ccAv1->left_entropy_context[plane][(block_y>>(2+(plane>0)))%(16>>(plane>0))]),cul_level,tx_size_high_unit[this_tx]);
             }
 //            pixel_offset+=txwpx*txhpx;
         }

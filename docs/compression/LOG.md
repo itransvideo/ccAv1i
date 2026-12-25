@@ -7,4 +7,5 @@
 
 | 步骤 | Commit | 改动摘要 | vs SELF BD-PSNR (dB) | vs SELF BD-RATE (%) | vs REF BD-PSNR (dB) | vs REF BD-RATE (%) | 正确性门禁 |
 |---|---|---|---:|---:|---:|---:|---|
-| 1A | 见本条 commit | CQ 关键帧 q 平滑缩放替代原 `cc_get_intra_q_and_bounds` 强压（`q_kf = max(1, round(q_cq * 0.65))`，固定参数单调） | +0.4793 | -5.273 | -2.4142 | +55.54 | 全部通过 |
+| 1A | 6ced9cc | CQ 关键帧 q 平滑缩放替代原 `cc_get_intra_q_and_bounds` 强压（`q_kf = max(1, round(q_cq * 0.65))`） | +0.4793 | -5.273 | -2.4142 | +55.54 | 全部通过 |
+| 1B | 见本条 commit | 真实 `skip`（`skip_txfm`）跳过：三平面量化全零时写 `skip=1`、跳过系数写码与帧间 vartx 写码，按解码器规则更新熵上下文与重建预测像素 | +0.5065 | -5.578 | -2.4012 | +55.27 | 全部通过 |
