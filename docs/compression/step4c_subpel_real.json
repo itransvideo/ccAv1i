@@ -1,0 +1,304 @@
+{
+  "label": "step4c_subpel_real",
+  "timestamp": "2026-12-25T13:44:23.823178+00:00",
+  "encoder": "/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/iter_build/sym/Release/ccAv1i",
+  "encoder_sha256": "6a08b2035eaa75aebc1bcbdc9376b4a7cf7f430c9e013e3d9162db2e3f43da51",
+  "self_baseline": "/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/self_baseline_bins/ccAv1i_legacy_stage0",
+  "self_cached": true,
+  "ref_cached": true,
+  "frames_per_point": 30,
+  "cq_list": [
+    10,
+    25,
+    40,
+    55
+  ],
+  "all_candidate_points_ok": true,
+  "candidate_failures": [],
+  "mean_vs_self_bd_psnr": 2.7812,
+  "mean_vs_self_bd_rate": -28.852,
+  "mean_vs_ref_bd_psnr": 0.0176,
+  "mean_vs_ref_bd_rate": 7.9893,
+  "per_clip": [
+    {
+      "clip": "ci_motion",
+      "cand_mean_fps": 3.753,
+      "vs_self_bd_psnr": 3.7372698075600583,
+      "vs_self_bd_rate": -25.322900469910202,
+      "vs_ref_bd_psnr": -2.001642879082677,
+      "vs_ref_bd_rate": 24.347832638641933,
+      "cand_points": [
+        {
+          "cq": 10,
+          "kbps": 1581.48,
+          "psnr": 46.809338,
+          "fps": 3.838
+        },
+        {
+          "cq": 25,
+          "kbps": 1060.96,
+          "psnr": 39.776972,
+          "fps": 3.78
+        },
+        {
+          "cq": 40,
+          "kbps": 629.472,
+          "psnr": 33.001786,
+          "fps": 3.733
+        },
+        {
+          "cq": 55,
+          "kbps": 270.832,
+          "psnr": 26.275908,
+          "fps": 3.659
+        }
+      ],
+      "self_points": [
+        {
+          "cq": 10,
+          "kbps": 2146.16,
+          "psnr": 48.153488
+        },
+        {
+          "cq": 25,
+          "kbps": 1426.68,
+          "psnr": 41.082404
+        },
+        {
+          "cq": 40,
+          "kbps": 889.32,
+          "psnr": 33.574469
+        },
+        {
+          "cq": 55,
+          "kbps": 435.688,
+          "psnr": 25.502664
+        }
+      ]
+    },
+    {
+      "clip": "ci_texture",
+      "cand_mean_fps": 4.372,
+      "vs_self_bd_psnr": 4.646338241117094,
+      "vs_self_bd_rate": -29.373722325276375,
+      "vs_ref_bd_psnr": 2.6739383190341584,
+      "vs_ref_bd_rate": -14.919008891025086,
+      "cand_points": [
+        {
+          "cq": 10,
+          "kbps": 3552.624,
+          "psnr": 45.240502,
+          "fps": 4.645
+        },
+        {
+          "cq": 25,
+          "kbps": 2549.232,
+          "psnr": 37.811362,
+          "fps": 4.49
+        },
+        {
+          "cq": 40,
+          "kbps": 1214.152,
+          "psnr": 32.603423,
+          "fps": 4.186
+        },
+        {
+          "cq": 55,
+          "kbps": 528.872,
+          "psnr": 26.364807,
+          "fps": 4.165
+        }
+      ],
+      "self_points": [
+        {
+          "cq": 10,
+          "kbps": 4998.408,
+          "psnr": 46.469048
+        },
+        {
+          "cq": 25,
+          "kbps": 3231.48,
+          "psnr": 38.854314
+        },
+        {
+          "cq": 40,
+          "kbps": 1696.056,
+          "psnr": 31.559907
+        },
+        {
+          "cq": 55,
+          "kbps": 713.256,
+          "psnr": 18.62624
+        }
+      ]
+    },
+    {
+      "clip": "ci_smooth",
+      "cand_mean_fps": 3.814,
+      "vs_self_bd_psnr": 2.208131620714699,
+      "vs_self_bd_rate": -31.10025922419849,
+      "vs_ref_bd_psnr": -0.01823847953943933,
+      "vs_ref_bd_rate": 21.15293703020964,
+      "cand_points": [
+        {
+          "cq": 10,
+          "kbps": 2004.472,
+          "psnr": 49.367906,
+          "fps": 4.632
+        },
+        {
+          "cq": 25,
+          "kbps": 1375.6,
+          "psnr": 41.499546,
+          "fps": 3.91
+        },
+        {
+          "cq": 40,
+          "kbps": 420.632,
+          "psnr": 36.013102,
+          "fps": 3.403
+        },
+        {
+          "cq": 55,
+          "kbps": 112.432,
+          "psnr": 31.211899,
+          "fps": 3.31
+        }
+      ],
+      "self_points": [
+        {
+          "cq": 10,
+          "kbps": 2869.44,
+          "psnr": 48.74164
+        },
+        {
+          "cq": 25,
+          "kbps": 1631.112,
+          "psnr": 41.380483
+        },
+        {
+          "cq": 40,
+          "kbps": 592.6,
+          "psnr": 35.282093
+        },
+        {
+          "cq": 55,
+          "kbps": 163.096,
+          "psnr": 30.116958
+        }
+      ]
+    },
+    {
+      "clip": "input",
+      "cand_mean_fps": 4.107,
+      "vs_self_bd_psnr": 1.9978673334632928,
+      "vs_self_bd_rate": -36.87867876031788,
+      "vs_ref_bd_psnr": -0.07986349660800941,
+      "vs_ref_bd_rate": 0.10473794094185696,
+      "cand_points": [
+        {
+          "cq": 10,
+          "kbps": 2253.832,
+          "psnr": 45.003223,
+          "fps": 4.267
+        },
+        {
+          "cq": 25,
+          "kbps": 877.936,
+          "psnr": 39.410155,
+          "fps": 4.289
+        },
+        {
+          "cq": 40,
+          "kbps": 195.76,
+          "psnr": 33.215843,
+          "fps": 3.916
+        },
+        {
+          "cq": 55,
+          "kbps": 83.712,
+          "psnr": 30.779354,
+          "fps": 3.957
+        }
+      ],
+      "self_points": [
+        {
+          "cq": 10,
+          "kbps": 3201.352,
+          "psnr": 45.096881
+        },
+        {
+          "cq": 25,
+          "kbps": 1496.928,
+          "psnr": 39.400209
+        },
+        {
+          "cq": 40,
+          "kbps": 329.784,
+          "psnr": 33.598208
+        },
+        {
+          "cq": 55,
+          "kbps": 142.44,
+          "psnr": 31.740302
+        }
+      ]
+    },
+    {
+      "clip": "BasketballPass1",
+      "cand_mean_fps": 4.133,
+      "vs_self_bd_psnr": 1.3163799287806677,
+      "vs_self_bd_rate": -21.584456681319264,
+      "vs_ref_bd_psnr": -0.4862726655568662,
+      "vs_ref_bd_rate": 9.260207454495983,
+      "cand_points": [
+        {
+          "cq": 10,
+          "kbps": 1387.168,
+          "psnr": 45.931083,
+          "fps": 4.174
+        },
+        {
+          "cq": 25,
+          "kbps": 575.688,
+          "psnr": 41.324091,
+          "fps": 4.177
+        },
+        {
+          "cq": 40,
+          "kbps": 238.792,
+          "psnr": 36.678111,
+          "fps": 4.201
+        },
+        {
+          "cq": 55,
+          "kbps": 84.856,
+          "psnr": 31.148724,
+          "fps": 3.981
+        }
+      ],
+      "self_points": [
+        {
+          "cq": 10,
+          "kbps": 1732.392,
+          "psnr": 46.674996
+        },
+        {
+          "cq": 25,
+          "kbps": 817.624,
+          "psnr": 42.453943
+        },
+        {
+          "cq": 40,
+          "kbps": 347.672,
+          "psnr": 37.109001
+        },
+        {
+          "cq": 55,
+          "kbps": 127.72,
+          "psnr": 31.234531
+        }
+      ]
+    }
+  ]
+}

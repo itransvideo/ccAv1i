@@ -531,6 +531,38 @@ int cc_get_mv_rate(ccAv1_s *ccAv1,MV mv)
     }
     return rate;
 }
+static uint64_t cc_subpel_y_ssd(ccAv1_s *ccAv1, int block_x, int block_y,
+                                 int block_size, MV cand_mv) {
+    cc_clamp_mv_ref(&cand_mv, ccAv1, block_x, block_y, block_size);
+    const int src_stride = ccAv1->pCur_frame->stride[0];
+    const uint8_t *src_buf = ccAv1->pCur_frame->frame[0] + block_y * src_stride + block_x;
+    uint8_t pred[64 * 64];
+    uint8_t *src;
+    int src_stride_ref;
+    SubpelParams subpel_params;
+    InterPredParams inter_pred_params;
+    struct buf_2d pre_buf;
+    struct scale_factors sf = {16384, 16384, 1024, 1024};
+    int_interpfilters interp_filters = {0};
+    pre_buf.width = ccAv1->pRef_frame->width[0];
+    pre_buf.height = ccAv1->pRef_frame->height[0];
+    pre_buf.stride = ccAv1->pRef_frame->stride[0];
+    pre_buf.buf = ccAv1->pRef_frame->frame[0];
+    pre_buf.buf0 = ccAv1->pRef_frame->frame[0];
+    av1_init_inter_params(&inter_pred_params, block_size, block_size, block_y, block_x,
+                          0, 0, 8, 0, 0, &sf, &pre_buf, interp_filters);
+    inter_pred_params.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+    enc_calc_subpel_params(&cand_mv, &inter_pred_params, &src, &subpel_params, &src_stride_ref);
+    av1_make_inter_predictor(src, src_stride_ref, pred, block_size, &inter_pred_params, &subpel_params);
+    uint64_t ssd = 0;
+    for (int r = 0; r < block_size; ++r)
+        for (int c = 0; c < block_size; ++c) {
+            int d = (int)src_buf[r * src_stride + c] - (int)pred[r * block_size + c];
+            ssd += (uint64_t)(d * d);
+        }
+    return ssd;
+}
+
 int findPredictMode(
     ccAv1_s *ccAv1,
     int block_x,
@@ -644,61 +676,26 @@ int findPredictMode(
     if((mv->col!=0)&&(mv->row!=0))
         printf("");
 
-    // half pixel search
     if(need_half_pixel)
     {
-        MV start_mv,best_mv;
-        start_mv.col = best_mv.col = mv->col;
-        start_mv.row = best_mv.row = mv->row;
-
-        MV mv_off2[4]={
-            {-1,0},{0,1},{1,0},{0,-1}
-        };
-        int W=block_size,H=block_size,sse,sum,err[5];
-
-        variance(ref_address+(start_mv.row>>3)*ref_stride+(start_mv.col>>3), ref_stride, src_buf, src_stride, W, H, &sse, &sum);
-        int besterr = sse;
-
+        MV best_mv = *mv;
+        uint64_t besterr = cc_subpel_y_ssd(ccAv1, block_x, block_y, block_size, best_mv);
+        static const MV sub_off[8] = {{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{1,-1},{-1,1},{1,1}};
         const int min_step = ccAv1->features.allow_high_precision_mv ? 1 : 2;
-        for(int step=4;step>=min_step;step>>=1)
-        {
-            for(int d=0;d<5;d++)
-            {
-                MV mv_off;
-                uint16_t fdata3[(H + 1) * W];
-                uint8_t temp2[H * W];
-                
-                if(d<4){
-                    mv_off = mv_off2[d];
-                }else{
-                    mv_off.row = err[0]<err[2]?mv_off2[0].row:mv_off2[2].row;
-                    mv_off.col = err[1]<err[3]?mv_off2[1].col:mv_off2[3].col;
-
-                }
-                int xoffset=(start_mv.col+mv_off.col*step)&7;
-                int yoffset=(start_mv.row+mv_off.row*step)&7;
-                                                                                          
-                aom_var_filter_block2d_bil_first_pass_c(ref_address+((start_mv.row+mv_off.row*step)>>3)*ref_stride+((start_mv.col+mv_off.col*step)>>3),
-                                                        fdata3, ref_stride, 1, H + 1, W,
-                                                        bilinear_filters_2t[xoffset]);
-                aom_var_filter_block2d_bil_second_pass_c(fdata3, temp2, W, W, H, W,
-                                                         bilinear_filters_2t[yoffset]);
-                
-                variance(temp2, W, src_buf, src_stride, W, H, &sse, &sum);
-                err[d] = sse;
-                
-                if(err[d]<besterr)
-                {
-                    best_mv.col = start_mv.col+mv_off.col*step;
-                    best_mv.row = start_mv.row+mv_off.row*step;
-                    besterr = err[d];
+        for(int step=4; step>=min_step; step>>=1) {
+            const MV center = best_mv;
+            for(int d=0; d<8; ++d) {
+                MV cand = {center.row + sub_off[d].row * step, center.col + sub_off[d].col * step};
+                uint64_t e = cc_subpel_y_ssd(ccAv1, block_x, block_y, block_size, cand);
+                if(e < besterr) {
+                    besterr = e;
+                    best_mv = cand;
+                    cc_clamp_mv_ref(&best_mv, ccAv1, block_x, block_y, block_size);
                 }
             }
-            start_mv.col = best_mv.col;
-            start_mv.row = best_mv.row;
         }
-        mv->col =best_mv.col;
-        mv->row =best_mv.row;
+        mv->col = best_mv.col;
+        mv->row = best_mv.row;
     }
     cc_clamp_mv_ref(mv, ccAv1, block_x, block_y, block_size);
     
