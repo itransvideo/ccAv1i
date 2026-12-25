@@ -8,6 +8,7 @@
 #include "cc_write_bitstream.h"
 #include "cc_video_enc.h"
 #include "av1/encoder/encodetxb.h"
+#include "av1/common/reconintra.h"
 
 #if DUMP_BITSTREAM
 extern FILE *dumpBitstream;
@@ -87,7 +88,7 @@ int cc_get_skip_txfm_context(const ccAv1_s *ccAv1,int block_x,
   return above_skip_txfm + left_skip_txfm;
 }
 void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
-                          int block, TX_SIZE tx_size) {
+                          int block, TX_SIZE tx_size, TX_TYPE tx_type) {
     int p4x4=((blk_col)>>2)+((blk_row)>>2)*(ccAv1->pRecon_frame->width[0]>>2);
   int sbcounter =ccAv1->pccAv1_SB->sb_y*ccAv1->SB_width+ccAv1->pccAv1_SB->sb_x;
   const CB_COEFF_BUFFER *cb_coef_buff = &(ccAv1->coeff_buffer_base[sbcounter]);
@@ -101,10 +102,11 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
   FRAME_CONTEXT *ec_ctx = ccAv1->tile_ctx;
     int is_inter = (ccAv1->mi_grid_base[p4x4]->ref_frame[0]>INTRA_FRAME);
     const TX_SIZE square_tx_size = txsize_sqr_map[tx_size];
+    const bool reduced_tx_set = ccAv1->features.reduced_tx_set_used;
     const TxSetType tx_set_type = av1_get_ext_tx_set_type(
-        tx_size, is_inter, false);
+        tx_size, is_inter, reduced_tx_set);
     const int eset =
-        get_ext_tx_set(tx_size, is_inter, false);
+        get_ext_tx_set(tx_size, is_inter, reduced_tx_set);
     MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
 #if DUMP_BITSTREAM
     if(0)
@@ -117,13 +119,9 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
   aom_write_symbol(ccAv1->w, eob == 0, ec_ctx->txb_skip_cdf[txs_ctx][txb_skip_ctx], 2);
   if (eob == 0) return;
 
-    const TX_TYPE tx_type =DCT_DCT;
-//      av1_get_tx_type(xd, plane_type, blk_row, blk_col, tx_size,
-//                      cm->features.reduced_tx_set_used);
   // Only y plane's tx_type is transmitted
   if (plane == 0) {
-//    av1_write_tx_type(cm, xd, tx_type, tx_size, w);
-      if (get_ext_tx_types(tx_size, is_inter, false) > 1)
+      if (get_ext_tx_types(tx_size, is_inter, reduced_tx_set) > 1)
       {
           if(is_inter)
           {
@@ -139,7 +137,7 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
                 intra_dir =
                     fimode_to_intradir[mbmi->filter_intra_mode_info.filter_intra_mode];
               else
-                  intra_dir =DC_PRED;
+                  intra_dir =mbmi->mode;
           aom_write_symbol(
                            ccAv1->w, av1_ext_tx_ind[tx_set_type][tx_type],
               ec_ctx->intra_ext_tx_cdf[eset][square_tx_size][intra_dir],
@@ -634,9 +632,20 @@ void cc_write_intra_prediction_modes(ccAv1_s *ccAv1, int block_x,int block_y,int
       if((block_y>>2)>0) above_mi = ccAv1->mi_grid_base[p4x4-(ccAv1->pRecon_frame->width[0]>>2)];
 
     write_intra_y_mode_kf(ccAv1->tile_ctx, mbmi, above_mi, left_mi, mbmi->mode, ccAv1->w);
+    if (av1_use_angle_delta(mbmi->bsize) && av1_is_directional_mode(mbmi->mode)) {
+        aom_write_symbol(ccAv1->w, mbmi->angle_delta[PLANE_TYPE_Y] + MAX_ANGLE_DELTA,
+                         ccAv1->tile_ctx->angle_delta_cdf[mbmi->mode - V_PRED],
+                         2 * MAX_ANGLE_DELTA + 1);
+    }
     int is_cfl_allowed = (block_size <= 32);
-    
+
     write_intra_uv_mode(ccAv1->tile_ctx, mbmi->uv_mode, mbmi->mode, is_cfl_allowed, ccAv1->w);
+    if (av1_use_angle_delta(mbmi->bsize) &&
+        av1_is_directional_mode(get_uv_mode(mbmi->uv_mode))) {
+        aom_write_symbol(ccAv1->w, mbmi->angle_delta[PLANE_TYPE_UV] + MAX_ANGLE_DELTA,
+                         ccAv1->tile_ctx->angle_delta_cdf[mbmi->uv_mode - V_PRED],
+                         2 * MAX_ANGLE_DELTA + 1);
+    }
     
     if((ccAv1->features.allow_screen_content_tools==true)&&(block_size>=8))
     {

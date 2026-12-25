@@ -20,7 +20,7 @@ void cc_write_delta_q_params(ccAv1_s *ccAv1, int block_x,int block_y);
 void cc_write_filter_intra_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
 void cc_write_selected_tx_size(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
 void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
-                         int block, TX_SIZE tx_size);
+                         int block, TX_SIZE tx_size, TX_TYPE tx_type);
 int cc_updata_partition_context(const ccAv1_s *ccAv1, int mi_row,
                                 int mi_col, BLOCK_SIZE bsize) ;
 

@@ -1107,7 +1107,7 @@ int inter_prediction(
                 ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][(int)(pixel_offset/16)] = saved_ent[plane];
 
                 if (!block_skip) {
-                    cc_write_coeffs_txb(ccAv1, block_y+j1, block_x+i1, plane, 0, this_tx);
+                    cc_write_coeffs_txb(ccAv1, block_y+j1, block_x+i1, plane, 0, this_tx, DCT_DCT);
                 }
 
                 const SCAN_ORDER *const scan_order = get_scan(this_tx, DCT_DCT);
