@@ -185,6 +185,14 @@ def eval_point(task):
     base["psnr_u"] = p["psnr"].get("u")
     base["psnr_v"] = p["psnr"].get("v")
     base["psnr_avg"] = p["psnr"].get("average")
+    cleanup_names = ["dec_aomdec.yuv", "enc_debug.txt"]
+    if role != "ref":
+        cleanup_names += ["dec_dav1d.yuv", "ccav1_rec.yuv"]
+    for name in cleanup_names:
+        try:
+            (point_dir / name).unlink(missing_ok=True)
+        except OSError:
+            pass
     return base
 
 
