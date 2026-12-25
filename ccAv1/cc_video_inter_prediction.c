@@ -602,8 +602,10 @@ int findPredictMode(
                     MV mv_off = pMV[d];
                     MV newMv = {start_mv[step].row+mv_off.row,start_mv[step].col+mv_off.col};
                     
-                    newMv.col = CLIP(newMv.col, -16, 16);
-                    newMv.row = CLIP(newMv.row, -16, 16);
+                    newMv.col = CLIP(newMv.col, -64, 64);
+                    newMv.row = CLIP(newMv.row, -64, 64);
+                    newMv.col = CLIP(newMv.col, -block_x, ccAv1->width - block_x - block_size);
+                    newMv.row = CLIP(newMv.row, -block_y, ccAv1->height - block_y - block_size);
                     sads_t=sad(src_buf,
                                  src_stride,
                                  ref_address+newMv.row*ref_stride+newMv.col,
@@ -655,7 +657,7 @@ int findPredictMode(
         int W=block_size,H=block_size,sse,sum,err[5];
 
         variance(ref_address+(start_mv.row>>3)*ref_stride+(start_mv.col>>3), ref_stride, src_buf, src_stride, W, H, &sse, &sum);
-        int besterr = sse - (uint32_t)(((int64_t)sum * sum) / (W * H));
+        int besterr = sse;
 
         const int min_step = ccAv1->features.allow_high_precision_mv ? 1 : 2;
         for(int step=4;step>=min_step;step>>=1)
@@ -683,7 +685,7 @@ int findPredictMode(
                                                          bilinear_filters_2t[yoffset]);
                 
                 variance(temp2, W, src_buf, src_stride, W, H, &sse, &sum);
-                err[d] = sse - (uint32_t)(((int64_t)sum * sum) / (W * H));
+                err[d] = sse;
                 
                 if(err[d]<besterr)
                 {
