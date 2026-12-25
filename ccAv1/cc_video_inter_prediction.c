@@ -553,7 +553,7 @@ static uint64_t cc_subpel_y_ssd(ccAv1_s *ccAv1, int block_x, int block_y,
     InterPredParams inter_pred_params;
     struct buf_2d pre_buf;
     struct scale_factors sf = {16384, 16384, 1024, 1024};
-    int_interpfilters interp_filters = {0};
+    int_interpfilters interp_filters = av1_broadcast_interp_filter(ccAv1->features.interp_filter);
     pre_buf.width = ccAv1->pRef_frame->width[0];
     pre_buf.height = ccAv1->pRef_frame->height[0];
     pre_buf.stride = ccAv1->pRef_frame->stride[0];
@@ -1019,7 +1019,7 @@ static int64_t cc_inter_eval_mode_cand(
             InterPredParams inter_pred_params;
             struct buf_2d pre_buf;
             struct scale_factors sf = {16384, 16384, 1024, 1024};
-            int_interpfilters interp_filters = {0};
+            int_interpfilters interp_filters = av1_broadcast_interp_filter(ccAv1->features.interp_filter);
             pre_buf.width = ccAv1->pRef_frame->width[plane];
             pre_buf.height = ccAv1->pRef_frame->height[plane];
             pre_buf.stride = ccAv1->pRef_frame->stride[plane];
@@ -1509,7 +1509,7 @@ int inter_prediction(
                     InterPredParams inter_pred_params;
                     struct buf_2d pre_buf;
                     struct scale_factors sf={16384,16384,1024,1024};
-                    int_interpfilters interp_filters={0};
+                    int_interpfilters interp_filters = av1_broadcast_interp_filter(ccAv1->features.interp_filter);
 
                     pre_buf.width = ccAv1->pRef_frame->width[plane];
                     pre_buf.height = ccAv1->pRef_frame->height[plane];

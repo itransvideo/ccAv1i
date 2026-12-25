@@ -508,9 +508,9 @@ void cc_init_seq_coding_tools(ccAv1_s *pccAv1) {
   seq->enable_superres = 0;
   seq->enable_cdef =  0;
   seq->enable_restoration = 0;
-  seq->enable_warped_motion = 1;
+  seq->enable_warped_motion = 0;
   seq->enable_interintra_compound = 0;
-  seq->enable_masked_compound = 1;
+  seq->enable_masked_compound = 0;
   seq->enable_intra_edge_filter = 1;
   seq->enable_filter_intra = 0;
 
@@ -1210,12 +1210,10 @@ int cc_write_uncompressed_header_obu(
 //    if (current_frame->skip_mode_info.skip_mode_allowed)
 //      aom_wb_write_bit(wb, current_frame->skip_mode_info.skip_mode_flag);
 
-//    if (frame_might_allow_warped_motion(cm))
-//      aom_wb_write_bit(wb, features->allow_warped_motion);
-//    else
-//      assert(!features->allow_warped_motion);
-    if (!cc_frame_is_intra_only(enc_handle))
+    if (!features->error_resilient_mode && !cc_frame_is_intra_only(enc_handle) &&
+        enc_handle->seq_params.enable_warped_motion) {
         aom_wb_write_bit(wb, features->allow_warped_motion);
+    }
     
     aom_wb_write_bit(wb, features->reduced_tx_set_used);
 
