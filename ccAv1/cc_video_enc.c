@@ -70,52 +70,43 @@ BLOCK_SIZE getBsize(int block_size)
     return bsize;
 }
 
-int cc_encode_SB(
-int block_x,
-int block_y,
-int block_size,
-ccAv1_s *ccAv1)
+int cc_encode_SB(int block_x, int block_y, int block_size, ccAv1_s *ccAv1)
 {
-    int err = 0;
-    PARTITION_TYPE partition=PARTITION_NONE;
-    
+    const int mi_row = block_y >> 2;
+    const int mi_col = block_x >> 2;
+    if (mi_row >= ccAv1->mi_height || mi_col >= ccAv1->mi_width) return 0;
+
+    const BLOCK_SIZE bsize = getBsize(block_size);
+    const int full_mi = mi_size_wide[bsize];
+    const int full_rows = (mi_row + full_mi) <= ccAv1->mi_height;
+    const int full_cols = (mi_col + full_mi) <= ccAv1->mi_width;
+
+    PARTITION_TYPE partition = PARTITION_NONE;
+    if (bsize < BLOCK_8X8) {
+        partition = PARTITION_NONE;
+    } else if (!full_rows || !full_cols) {
+        partition = PARTITION_SPLIT;
+    } else if (block_size >= 16) {
 #if (DEBUG_MODE==3)
-    if(block_size>=16)
-    {
-        partition = cc_get_partition_bySearch_Depth_First(block_x,block_y,block_size,ccAv1);
-//        partition = cc_get_partition_bySearch_Breadth_First(block_x,block_y,block_size,ccAv1);
-//        partition = cc_get_partition_byVariance(block_x,block_y,block_size,ccAv1);
-    }
+        partition = cc_get_partition_bySearch_Depth_First(block_x, block_y, block_size, ccAv1);
 #else
-    partition = cc_get_partition(block_x,block_y,block_size,ccAv1);
+        partition = cc_get_partition(block_x, block_y, block_size, ccAv1);
 #endif
-    
-    cc_write_partition(ccAv1,partition,block_x,block_y,getBsize(block_size));
-
-    if(partition==PARTITION_SPLIT){
-        block_size>>=1;
-        for(int j=0;j<2;j++){
-            for(int i=0;i<2;i++){
-                cc_encode_SB(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);                
-            }
-        }
-    }else{
-        {
-#if DUMP_DATA
-//            fprintf(dumpData,"%d,%d,%d\n", (block_y)>>2, (block_x)>>2, bsize);
-//            fflush(dumpData);
-#endif
-        }
-
-        cc_encode_block(block_x,block_y,block_size,ccAv1);
-        cc_updata_partition_context(ccAv1, block_y>>2,block_x>>2, getBsize(block_size));
-        
-//        ccAv1->pccAv1_SB->pixel_offset[0]+=block_size*block_size;
-//        ccAv1->pccAv1_SB->pixel_offset[1]+=block_size*block_size>>2;
-//        ccAv1->pccAv1_SB->pixel_offset[2]+=block_size*block_size>>2;
+    } else {
+        partition = PARTITION_NONE;
     }
-    
-    return err;
+
+    cc_write_partition(ccAv1, partition, block_x, block_y, bsize);
+    if (partition == PARTITION_SPLIT) {
+        const int sub = block_size >> 1;
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i)
+                cc_encode_SB(block_x + i * sub, block_y + j * sub, sub, ccAv1);
+    } else {
+        cc_encode_block(block_x, block_y, block_size, ccAv1);
+    }
+    cc_update_partition_context_part(ccAv1, mi_row, mi_col, bsize, partition);
+    return 0;
 }
 
 void cc_zero_above_context(ccAv1_s *ccAv1,
@@ -573,8 +564,8 @@ void* cc_encode_init(
     pccAv1->width = width;
     pccAv1->height = height;
     pccAv1->framerate = 30;
-    pccAv1->mi_width = width>>2;
-    pccAv1->mi_height = height>>2;
+    pccAv1->mi_width = ALIGN_POWER_OF_TWO(width, 3) >> MI_SIZE_LOG2;
+    pccAv1->mi_height = ALIGN_POWER_OF_TWO(height, 3) >> MI_SIZE_LOG2;
     pccAv1->ucp_stream =ucp_stream;
     pccAv1->SB_size = 64;
     pccAv1->gf_frame_index = 0;
@@ -612,7 +603,7 @@ void* cc_encode_init(
     cc_init_seq_coding_tools(pccAv1);
     
     CommonContexts *const above_contexts = &pccAv1->above_contexts;
-    av1_alloc_above_context_buffers(above_contexts, 1,(pccAv1->width>>2),3);
+    av1_alloc_above_context_buffers(above_contexts, 1, pccAv1->mi_width, 3);
     
     pccAv1->fc= (FRAME_CONTEXT *)aom_memalign(32, sizeof(*pccAv1->fc));
     pccAv1->default_frame_context=
@@ -1364,8 +1355,8 @@ int main(int argc, const char * argv[]) {
     uint8_t *dst = NULL;
     uint8_t *tile_head = NULL;
 
-    if (global.width <= 0 || global.height <= 0 || (global.width % 2) != 0 || (global.height % 2) != 0) {
-        fprintf(stderr, "Error: --width and --height must be positive even integers (yuv420p).\n");
+    if (global.width <= 0 || global.height <= 0 || (global.width % 8) != 0 || (global.height % 8) != 0) {
+        fprintf(stderr, "Error: --width and --height must be positive multiples of 8 (yuv420p).\n");
         return 1;
     }
     if (global.kf_interval <= 0) {

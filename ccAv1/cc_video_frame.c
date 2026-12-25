@@ -1103,7 +1103,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(
     for(int j=0;j<16;j++)
         for(int i=0;i<16;i++){
             int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO));
+            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO)); }
         }
     
     ccAv1->encoding_stage = 0;
@@ -1122,7 +1122,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(
     for(int j=0;j<16;j++)
         for(int i=0;i<16;i++){
             int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO));
+            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
         }
 
 
@@ -1148,7 +1148,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(
     for(int j=0;j<16;j++)
         for(int i=0;i<16;i++){
             int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO));
+            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
         }
 
     ccAv1->encoding_stage = 1;
@@ -1196,7 +1196,7 @@ ccAv1_s *ccAv1)
     for(int j=0;j<16;j++)
         for(int i=0;i<16;i++){
             int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO));
+            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO)); }
         }
     
     
@@ -1213,7 +1213,7 @@ ccAv1_s *ccAv1)
     for(int j=0;j<16;j++)
         for(int i=0;i<16;i++){
             int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO));
+            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
         }
 
     block_size>>=1;
@@ -1261,7 +1261,7 @@ ccAv1_s *ccAv1)
         for(int j=0;j<16;j++)
             for(int i=0;i<16;i++){
                 int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-                memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO));
+                if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
             }
 
 //        cc_write_partition(ccAv1,PARTITION_NONE,block_x,block_y,getBsize(block_size));
@@ -1312,7 +1312,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Depth_First(
         for(int j=0;j<16;j++)
             for(int i=0;i<16;i++){
                 int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-                memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO));
+                if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO)); }
             }
         
 
@@ -1327,7 +1327,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Depth_First(
         for(int j=0;j<16;j++)
             for(int i=0;i<16;i++){
                 int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-                memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO));
+                if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
             }
         ccAv1->encoding_stage = 1;
         memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
