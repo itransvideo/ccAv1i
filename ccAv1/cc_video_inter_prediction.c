@@ -976,7 +976,7 @@ static int64_t cc_inter_eval_mode_cand(
     ccAv1_s *ccAv1, const CCStdMvRefs *refs, int block_x, int block_y, int block_size,
     BLOCK_SIZE bsize, TX_SIZE luma_tx_size, TX_SIZE uv_tx_size,
     int is_inter, PREDICTION_MODE mode, UV_PREDICTION_MODE uv_mode,
-    int ref_mv_idx, MV mv, int64_t rdmult) {
+    int ref_mv_idx, MV mv, int64_t rdmult, int force_skip) {
     const int bw = tx_size_wide[luma_tx_size] >> 2;
     const int bh = tx_size_high[luma_tx_size] >> 2;
     const int sbcounter = ccAv1->pccAv1_SB->sb_y * ccAv1->SB_width + ccAv1->pccAv1_SB->sb_x;
@@ -1044,6 +1044,18 @@ static int64_t cc_inter_eval_mode_cand(
         for (int r = 0; r < h; ++r)
             memcpy(&recon_tmp[r * w], &pred_tmp[r * w], w);
 
+        if (force_skip) {
+            for (int r = 0; r < h; ++r)
+                for (int c = 0; c < w; ++c) {
+                    int d = (int)src[r * src_stride + c] - (int)pred_tmp[r * w + c];
+                    dist += (uint64_t)(d * d);
+                }
+            eob[plane] = 0;
+            memset(qcoeff[plane], 0, sizeof(qcoeff[plane]));
+            memset(dqcoeff[plane], 0, sizeof(dqcoeff[plane]));
+            continue;
+        }
+
         int16_t src_diff[4096];
         av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, src_stride, pred_tmp, w);
 
@@ -1095,6 +1107,7 @@ static int64_t cc_inter_eval_mode_cand(
         ent[plane] = (txb_ctx.txb_skip_ctx | txb_ctx.dc_sign_ctx << DC_SIGN_CTX_SHIFT);
     }
 
+    if (force_skip) skip = 1;
     cc_inter_set_cells_full(ccAv1, block_x, block_y, bw, bh, bsize, luma_tx_size,
                             is_inter, mode, uv_mode, ref_mv_idx, mv, skip);
     cc_apply_std_ref_stack(ccAv1, refs);
@@ -1134,6 +1147,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
                                    int *best_ref_idx_out,
                                    int *best_is_inter_out,
                                    UV_PREDICTION_MODE *best_uv_mode_out,
+                                   int *best_force_skip_out,
                                    CCStdMvRefs *std_refs_out) {
     MV searched_mv = {0, 0};
     PREDICTION_MODE search_mode = NEWMV;
@@ -1169,7 +1183,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
 
     const int p4x4 = (block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride;
     const int q = ccAv1->enc_quant_dequant_params.dequants.y_dequant_QTX[ccAv1->mi_grid_base[p4x4]->current_qindex][0];
-    const int64_t rdmult = (int64_t)(0.6 * (double)q * (double)q * (3.2 + 0.0015 * (double)q));
+    const int64_t rdmult = (int64_t)(0.06 * (double)q * (double)q * (3.2 + 0.0015 * (double)q));
 
     int64_t best_cost = INT64_MAX;
     int best_is_inter = 1;
@@ -1178,20 +1192,26 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     int best_ref_idx = 0;
     MV best_mv = searched_mv;
 
+    int64_t best_inter_cost = INT64_MAX;
+    PREDICTION_MODE best_inter_mode = NEWMV;
+    int best_inter_ref_idx = 0;
+    MV best_inter_mv = searched_mv;
     for (int i = 0; i < n_cands; ++i) {
         int64_t cost = cc_inter_eval_mode_cand(ccAv1, std_refs_out, block_x, block_y, block_size,
                                                bsize, luma_tx_size, uv_tx_size,
                                                1, cands[i].mode, UV_DC_PRED, cands[i].ref_mv_idx,
-                                               cands[i].mv, rdmult);
-        if (cost < best_cost) {
-            best_cost = cost;
-            best_is_inter = 1;
-            best_mode = cands[i].mode;
-            best_uv_mode = UV_DC_PRED;
-            best_ref_idx = cands[i].ref_mv_idx;
-            best_mv = cands[i].mv;
+                                               cands[i].mv, rdmult, 0);
+        if (cost < best_inter_cost) {
+            best_inter_cost = cost;
+            best_inter_mode = cands[i].mode;
+            best_inter_ref_idx = cands[i].ref_mv_idx;
+            best_inter_mv = cands[i].mv;
         }
     }
+    best_cost = best_inter_cost;
+    best_mode = best_inter_mode;
+    best_ref_idx = best_inter_ref_idx;
+    best_mv = best_inter_mv;
 
     // Pre-screen intra Y and UV modes with angle_delta = 0 by SSD
     cc_inter_set_cells_full(ccAv1, block_x, block_y, bw, bh, bsize, luma_tx_size,
@@ -1265,7 +1285,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
                                                bsize, luma_tx_size, uv_tx_size,
                                                0, (PREDICTION_MODE)intra_modes_y[ii],
                                                (UV_PREDICTION_MODE)intra_modes_uv[ii],
-                                               0, (MV){0, 0}, rdmult);
+                                               0, (MV){0, 0}, rdmult, 0);
         cost = (int64_t)((double)cost * 1.03);
         if (cost < best_cost) {
             best_cost = cost;
@@ -1277,6 +1297,24 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
         }
     }
 
+    int best_force_skip = 0;
+    {
+        int64_t sk_cost = cc_inter_eval_mode_cand(ccAv1, std_refs_out, block_x, block_y, block_size,
+                                                  bsize, luma_tx_size, uv_tx_size,
+                                                  1, best_inter_mode, UV_DC_PRED, best_inter_ref_idx,
+                                                  best_inter_mv, rdmult, 1);
+        if (sk_cost < best_cost) {
+            best_cost = sk_cost;
+            best_force_skip = 1;
+            best_is_inter = 1;
+            best_mode = best_inter_mode;
+            best_uv_mode = UV_DC_PRED;
+            best_ref_idx = best_inter_ref_idx;
+            best_mv = best_inter_mv;
+        }
+    }
+
+    *best_force_skip_out = best_force_skip;
     *best_mv_out = best_mv;
     *best_mode_out = best_mode;
     *best_ref_idx_out = best_ref_idx;
@@ -1350,6 +1388,7 @@ int inter_prediction(
             UV_PREDICTION_MODE mbmi_uv_mode=0;
             MV mv={0,0};
             uint8_t ref_mv_idx=0;
+            int chosen_force_skip = 0;
             CCStdMvRefs block_std_refs;
             memset(&block_std_refs, 0, sizeof(block_std_refs));
             PALETTE_MODE_INFO palette_mode_info_t={0};
@@ -1398,10 +1437,12 @@ int inter_prediction(
                 PREDICTION_MODE rdo_mode = mbmi_mode1;
                 int rdo_ref_idx = ref_mv_idx_1;
                 int rdo_is_inter = 1;
+                int rdo_force_skip = 0;
                 UV_PREDICTION_MODE rdo_uv_mode = UV_DC_PRED;
                 cc_find_inter_mode_rdo(ccAv1, block_x+i1, block_y+j1, block_size,
                                        &rdo_mv, &rdo_mode, &rdo_ref_idx, &rdo_is_inter,
-                                       &rdo_uv_mode, &block_std_refs);
+                                       &rdo_uv_mode, &rdo_force_skip, &block_std_refs);
+                chosen_force_skip = rdo_force_skip;
                 is_inter = rdo_is_inter;
                 mv.row = rdo_mv.row;
                 mv.col = rdo_mv.col;
@@ -1544,6 +1585,10 @@ int inter_prediction(
                 saved_ent[plane] = (txb_ctx.txb_skip_ctx | txb_ctx.dc_sign_ctx << DC_SIGN_CTX_SHIFT);
             }
 
+            if (chosen_force_skip && is_inter) {
+                block_skip = 1;
+                for (int plane = 0; plane < num_planes; ++plane) saved_eob[plane] = 0;
+            }
             skip_txfm = (int8_t)block_skip;
             for(int j=0;j<txhpx>>2;j++)
                 for(int i=0;i<txwpx>>2;i++)
