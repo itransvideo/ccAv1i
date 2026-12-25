@@ -196,23 +196,43 @@ int cc_encode_frame(
 
     // init frame level
     cc_zero_above_context(ccAv1,0,ccAv1->mi_width,0);
-    if(ccAv1->current_frame.frame_type == KEY_FRAME)
+    const int primary_is_none = (ccAv1->features.primary_ref_frame == PRIMARY_REF_NONE) ||
+                                (ccAv1->current_frame.frame_type == KEY_FRAME);
+    if (primary_is_none)
     {
         cc_av1_default_coef_probs(ccAv1);
-        ccAv1->cur_frame->pyramid_level = 1;
+        av1_init_mode_probs(ccAv1->fc);
+        ccAv1->fc->nmvc = default_nmv_context;
+        ccAv1->fc->ndvc = default_nmv_context;
+        ccAv1->fc->initialized = 1;
+        if (ccAv1->default_frame_context != NULL)
+            *ccAv1->default_frame_context = *ccAv1->fc;
+    }
+    else
+    {
+        int map_idx = ccAv1->remapped_ref_idx[ccAv1->features.primary_ref_frame];
+        RefCntBuffer *pbuf = (map_idx >= 0 && map_idx < REF_FRAMES) ? ccAv1->ref_frame_map[map_idx] : NULL;
+        if (pbuf != NULL) {
+            *ccAv1->fc = pbuf->frame_context;
+        } else {
+            cc_av1_default_coef_probs(ccAv1);
+            av1_init_mode_probs(ccAv1->fc);
+            ccAv1->fc->nmvc = default_nmv_context;
+            ccAv1->fc->ndvc = default_nmv_context;
+        }
+        ccAv1->fc->initialized = 1;
+    }
+    if(ccAv1->current_frame.frame_type == KEY_FRAME)
+    {
+        if (ccAv1->cur_frame) ccAv1->cur_frame->pyramid_level = 1;
     }
     else
     {
         cc_av1_scale_references(ccAv1);
-        ccAv1->cur_frame->pyramid_level = 1;
+        if (ccAv1->cur_frame) ccAv1->cur_frame->pyramid_level = 1;
     }
     ccAv1->cur_frame->display_order_hint = ccAv1->frame_number;
-    av1_init_mode_probs(ccAv1->fc);
     set_default_lf_deltas(&ccAv1->lf);
-    
-    //av1_init_mv_probs
-    ccAv1->fc->nmvc = default_nmv_context;
-    ccAv1->fc->ndvc = default_nmv_context;
 
 #if DUMP_DATA
     if(1)
@@ -227,8 +247,8 @@ int cc_encode_frame(
     ccAv1->tile_ctx = ccAv1->fc;
     
     ccAv1->w = malloc(sizeof(aom_writer));
-    ccAv1->w->allow_update_cdf = 0;
     aom_start_encode(ccAv1->w, output_frame_data);
+    ccAv1->w->allow_update_cdf = 1;
     
     for(int j=0;j<ccAv1->SB_height;j++){
         cc_zero_left_context(ccAv1);
@@ -250,6 +270,10 @@ int cc_encode_frame(
         cc_loop_filter_frame(ccAv1);
     }
     aom_stop_encode(ccAv1->w);
+    if (ccAv1->cur_frame != NULL) {
+        ccAv1->cur_frame->frame_context = *ccAv1->fc;
+        ccAv1->cur_frame->frame_context.initialized = 1;
+    }
     
     if(ccAv1->current_frame.frame_type != KEY_FRAME)
     {

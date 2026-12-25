@@ -117,8 +117,8 @@ int cc_encoder_set(ccAv1_s *ccAv1)
     ccAv1->superres_scale_denominator = SCALE_NUMERATOR;
     ccAv1->superres_upscaled_width = ccAv1->render_width =  ccAv1->width;
     ccAv1->superres_upscaled_height = ccAv1->render_height =  ccAv1->height;
-    ccAv1->features.refresh_frame_context = 1;
-    ccAv1->features.disable_cdf_update = true;
+    ccAv1->features.refresh_frame_context = REFRESH_FRAME_CONTEXT_BACKWARD;
+    ccAv1->features.disable_cdf_update = false;
     ccAv1->features.primary_ref_frame = 0;
     ccAv1->features.switchable_motion_mode = false;
     ccAv1->features.allow_warped_motion = true;
@@ -194,13 +194,15 @@ int cc_inter_frame_update_refframes(ccAv1_s *ccAv1)
         ccAv1->features.primary_ref_frame=PRIMARY_REF_NONE;
         return 0;
     }
-    
+
+#if DUMP_DATA
     int primary_ref_frame = PRIMARY_REF_NONE;
     for (int ref_frame = LAST_FRAME; ref_frame <= ALTREF_FRAME; ref_frame++) {
       if (cc_get_ref_frame_map_idx(ccAv1, ref_frame) == wanted_fb) {
         primary_ref_frame = ref_frame - LAST_FRAME;
       }
     }
+#endif
 #if DUMP_DATA
     if(1)
     {
@@ -212,7 +214,7 @@ int cc_inter_frame_update_refframes(ccAv1_s *ccAv1)
 
     }
 #endif
-    ccAv1->features.primary_ref_frame=primary_ref_frame;
+    ccAv1->features.primary_ref_frame=PRIMARY_REF_NONE;
     
     return 0;
 
@@ -371,7 +373,7 @@ void cc_assign_frame_buffer_p(RefCntBuffer **lhs_ptr,
 }
 int cc_refresh_reference_frames(ccAv1_s *ccAv1)
 {
-    for (int ref_frame = 0; ref_frame < REF_FRAMES-1; ref_frame++) {
+    for (int ref_frame = 0; ref_frame < REF_FRAMES; ref_frame++) {
       if (((ccAv1->current_frame.refresh_frame_flags >> ref_frame) & 1) == 1) {
           cc_assign_frame_buffer_p(&ccAv1->ref_frame_map[ref_frame], ccAv1->cur_frame);
       }
@@ -1086,6 +1088,8 @@ PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(
     // save current context
     od_ec_enc dst;
     od_ec_enc_checkpoint(&dst,&(ccAv1->w->ec));
+    FRAME_CONTEXT fc_search_save;
+    memcpy(&fc_search_save, ccAv1->fc, sizeof(FRAME_CONTEXT));
     cc_copy_context(left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,
         ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,32);
     cc_copy_context(top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer, &ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb],16);
@@ -1105,6 +1109,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(
     
     // restore current context
     od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
+    memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
     cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
     cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
     for(int j=0;j<16;j++)
@@ -1130,6 +1135,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(
     
     // restore current context
     od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
+    memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
     cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
     cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
     for(int j=0;j<16;j++)
@@ -1175,6 +1181,8 @@ ccAv1_s *ccAv1)
     // save current context
     od_ec_enc dst;
     od_ec_enc_checkpoint(&dst,&(ccAv1->w->ec));
+    FRAME_CONTEXT fc_search_save;
+    memcpy(&fc_search_save, ccAv1->fc, sizeof(FRAME_CONTEXT));
     cc_copy_context(left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,
         ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,32);
     cc_copy_context(top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer, &ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb],16);
@@ -1192,6 +1200,7 @@ ccAv1_s *ccAv1)
     
     // restore current context
     od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
+    memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
     cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
     cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
     for(int j=0;j<16;j++)
@@ -1238,6 +1247,7 @@ ccAv1_s *ccAv1)
     else{
         // restore current context
         od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
+        memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
         cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
         cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
         for(int j=0;j<16;j++)
@@ -1257,6 +1267,7 @@ ccAv1_s *ccAv1)
                 ccAv1->partition[((block_y>>2)%16)+j][((block_x>>2)%16)+i]=size;
             }
     }
+    memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
     return 0;
 }
 
@@ -1284,6 +1295,8 @@ PARTITION_TYPE cc_get_partition_bySearch_Depth_First(
         // save current context
         od_ec_enc dst;
         od_ec_enc_checkpoint(&dst,&(ccAv1->w->ec));
+    FRAME_CONTEXT fc_search_save;
+    memcpy(&fc_search_save, ccAv1->fc, sizeof(FRAME_CONTEXT));
         cc_copy_context(left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,
             ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,32);
         cc_copy_context(top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer, &ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb],16);
@@ -1299,6 +1312,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Depth_First(
         
         // restore current context
         od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
+        memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
         cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
         cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
         for(int j=0;j<16;j++)
@@ -1307,6 +1321,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Depth_First(
                 memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO));
             }
         ccAv1->encoding_stage = 1;
+        memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
     }
     if(ccAv1->partition[((block_y>>2)%16)][((block_x>>2)%16)]!=block_size)
         partition=PARTITION_SPLIT;
