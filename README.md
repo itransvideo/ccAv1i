@@ -34,3 +34,8 @@ python3 tests/bench/bench.py --baseline-legacy --release-enc /nonexistent/ccAv1i
 见 `LICENSE`、`PATENTS`、`THIRD_PARTY_NOTICES.md` 与 `UPSTREAM.md`。
 
 历史旧说明保存在 `readme.txt`（内容已标记为历史参考，部分描述已过时，以本文件与 `docs/reports/baseline_v0.md` 为准）。
+
+## 压缩性能小步迭代工具（当前阶段）
+
+- `tests/scripts/build_ext.py`：增量外部 Xcode 编译（产物在外部目录，不碰仓库内构建目录）。
+- `tests/bench/compression_eval.py`：固定 CQ 压缩性能对比评估（多解码器一致性与自产重建一致性铁律 + 相对未改前自身二进制和参考 aomenc 的 BD-PSNR/BD-RATE），基线结果缓存加速迭代。结果归档在 `docs/compression/`。
