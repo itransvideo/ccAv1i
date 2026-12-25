@@ -1038,6 +1038,19 @@ int cc_encode_calc_sad(
         }
     return sum;
 }
+static uint64_t cc_encode_calc_ssd(int block_x, int block_y, int block_size, ccAv1_s *ccAv1)
+{
+    uint64_t sum = 0;
+    uint8_t *pCur = ccAv1->pCur_frame->frame[0] + block_y * ccAv1->pCur_frame->stride[0] + block_x;
+    uint8_t *pRec = ccAv1->pRecon_frame->frame[0] + block_y * ccAv1->pRecon_frame->stride[0] + block_x;
+    for (int j = 0; j < block_size; ++j)
+        for (int i = 0; i < block_size; ++i) {
+            int d = (int)pCur[j*ccAv1->pCur_frame->stride[0]+i] - (int)pRec[j*ccAv1->pRecon_frame->stride[0]+i];
+            sum += (uint64_t)(d * d);
+        }
+    return sum;
+}
+
 int cc_compute_rd_mult_based_on_qindex(ccAv1_s *ccAv1)
 {
     const int q = av1_dc_quant_QTX(ccAv1->quant_params.base_qindex, 0, 8);
@@ -1160,10 +1173,10 @@ int block_size,
 ccAv1_s *ccAv1)
 {
     
-    int off_o = ccAv1->w->ec.offs;
+    const uint32_t start_tell = od_ec_enc_tell(&ccAv1->w->ec);
     int none_split_bits,split_bits;
-    int none_split_sad,split_sad;
-    int none_split_rd,split_rd;
+    uint64_t none_split_ssd,split_ssd;
+    int64_t none_split_rd,split_rd;
     PARTITION_CONTEXT left_partition_context[MAX_MIB_SIZE],top_partition_context[MAX_MIB_SIZE];
     ENTROPY_CONTEXT left_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE], top_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE];
     TXFM_CONTEXT left_txfm_context_buffer[MAX_MIB_SIZE],top_txfm_context_buffer[MAX_MIB_SIZE];
@@ -1189,8 +1202,8 @@ ccAv1_s *ccAv1)
     
 //    cc_write_partition(ccAv1,PARTITION_NONE,block_x,block_y,getBsize(block_size));
     cc_encode_block(block_x,block_y,block_size,ccAv1);
-    none_split_sad = cc_encode_calc_sad(block_x,block_y,block_size,ccAv1);
-    none_split_bits = ccAv1->w->ec.offs - off_o;
+    none_split_ssd = cc_encode_calc_ssd(block_x,block_y,block_size,ccAv1);
+    none_split_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
     
     // restore current context
     od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
@@ -1217,15 +1230,16 @@ ccAv1_s *ccAv1)
         }
     }
     block_size<<=1;
-    split_sad = cc_encode_calc_sad(block_x,block_y,block_size,ccAv1);
-    split_bits = ccAv1->w->ec.offs - off_o;
+    split_ssd = cc_encode_calc_ssd(block_x,block_y,block_size,ccAv1);
+    split_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
     
 
 
-    int rdmult = cc_compute_rd_mult_based_on_qindex(ccAv1);
-    
-    none_split_rd = RDCOST(rdmult, none_split_bits, none_split_sad);
-    split_rd = RDCOST(rdmult, split_bits, split_sad);
+    const int q = av1_dc_quant_QTX(ccAv1->quant_params.base_qindex, 0, 8);
+    const double mult = (ccAv1->current_frame.frame_type == KEY_FRAME) ? (3.3 + 0.0015 * q) : (3.2 + 0.0015 * q);
+    const double rdmult = 0.06 * (double)q * (double)q * mult;
+    none_split_rd = (int64_t)((double)none_split_bits * rdmult + (double)none_split_ssd * 128.0);
+    split_rd = (int64_t)((double)split_bits * rdmult + (double)split_ssd * 128.0);
     
     int size;
     if(split_rd<none_split_rd){
