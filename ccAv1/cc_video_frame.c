@@ -122,6 +122,7 @@ int cc_encoder_set(ccAv1_s *ccAv1)
     ccAv1->features.primary_ref_frame = 0;
     ccAv1->features.switchable_motion_mode = false;
     ccAv1->features.allow_warped_motion = true;
+    ccAv1->features.allow_high_precision_mv = true;
     
     
     ccAv1->lf.filter_level[0] = 1;

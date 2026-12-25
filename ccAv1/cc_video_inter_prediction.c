@@ -488,7 +488,7 @@ void cc_av1_encode_mv(ccAv1_s *ccAv1,int block_x,int block_y,int block_size,MV *
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
     nmv_context *mvctx = &ccAv1->tile_ctx->nmvc;
-    int usehp = 0;
+    int usehp = ccAv1->features.allow_high_precision_mv;
 
     const MV diff = {mbmi->mv[0].as_mv.row - ref->row, mbmi->mv[0].as_mv.col - ref->col };
     const MV_JOINT_TYPE j = cc_av1_get_mv_joint(&diff);
@@ -657,7 +657,8 @@ int findPredictMode(
         variance(ref_address+(start_mv.row>>3)*ref_stride+(start_mv.col>>3), ref_stride, src_buf, src_stride, W, H, &sse, &sum);
         int besterr = sse - (uint32_t)(((int64_t)sum * sum) / (W * H));
 
-        for(int step=4;step>1;step>>=1)
+        const int min_step = ccAv1->features.allow_high_precision_mv ? 1 : 2;
+        for(int step=4;step>=min_step;step>>=1)
         {
             for(int d=0;d<5;d++)
             {
