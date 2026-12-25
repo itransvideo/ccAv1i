@@ -316,7 +316,6 @@ int findIntraPredictMode(
 
         cc_make_palette_v(pblock,src_stride,(block_size>>(plane>0)),palette_mode_info_t->palette_size[1],ccAv1->color_index_map[plane>0],&(palette_mode_info_t->palette_colors[plane*PALETTE_MAX_SIZE]));
         
-        printf("");
     }
     return 1;
 }
@@ -406,7 +405,9 @@ static int64_t cc_intra_eval_rdo_candidate(
     MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[(blk_x >> 2) + (blk_y >> 2) * ccAv1->mi_grid_base_stride];
 
     uint8_t pred_plane[3][64 * 64];
-    tran_low_t qcoeff[3][4096], dqcoeff[3][4096];
+    CCRdoScratch *rs = (CCRdoScratch *)ccAv1->rdo_scratch;
+    tran_low_t (*qcoeff)[4096] = rs->qcoeff;
+    tran_low_t (*dqcoeff)[4096] = rs->dqcoeff;
     uint16_t eob[3] = {0, 0, 0};
     uint8_t ent[3] = {0, 0, 0};
     TX_TYPE plane_tx_type[3] = {DCT_DCT, DCT_DCT, DCT_DCT};
@@ -494,13 +495,14 @@ static int64_t cc_intra_eval_rdo_candidate(
         ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][pixel_offset / 16] = ent[plane];
     }
 
-    uint8_t dummy_buf[8192];
+    uint8_t *dummy_buf = rs->dummy_buf;
     aom_writer test_w;
     memset(&test_w, 0, sizeof(test_w));
     aom_start_encode(&test_w, dummy_buf);
     test_w.allow_update_cdf = 1;
 
-    FRAME_CONTEXT fc_backup = *ccAv1->tile_ctx;
+    FRAME_CONTEXT *fc_backup = &rs->fc_backup;
+    *fc_backup = *ccAv1->tile_ctx;
     aom_writer *real_w = ccAv1->w;
     ccAv1->w = &test_w;
 
@@ -512,7 +514,7 @@ static int64_t cc_intra_eval_rdo_candidate(
 
     const int total_bits = aom_stop_encode(&test_w);
     ccAv1->w = real_w;
-    *ccAv1->tile_ctx = fc_backup;
+    *ccAv1->tile_ctx = *fc_backup;
 
     return (int64_t)total_bits * rdmult + (int64_t)dist * 128;
 }
@@ -692,8 +694,9 @@ int intra_prediction(
             cc_intra_set_block_mi(ccAv1, blk_x, blk_y, bw, bh, bsize, tx_size,
                                   best_y_mode, best_y_angle, best_uv_mode, best_uv_angle, 1);
 
-            tran_low_t saved_qcoeff[3][4096];
-            tran_low_t saved_dqcoeff[3][4096];
+            CCRdoScratch *rs_pre = (CCRdoScratch *)ccAv1->rdo_scratch;
+            tran_low_t (*saved_qcoeff)[4096] = rs_pre->pre_qcoeff;
+            tran_low_t (*saved_dqcoeff)[4096] = rs_pre->pre_dqcoeff;
             uint16_t saved_eob[3] = {0,0,0};
             uint8_t saved_ent[3] = {0,0,0};
             TX_SIZE plane_tx[3] = {0,0,0};

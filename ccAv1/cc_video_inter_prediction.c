@@ -204,10 +204,6 @@ int cc_get_ref_mode_ctx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
     const int row_adj = ((block_size>>2) < mi_size_high[BLOCK_8X8]) && ((block_y>>2) & 0x01);
     const int col_adj = ((block_size>>2) < mi_size_wide[BLOCK_8X8]) && ((block_x>>2) & 0x01);
 
-    if((block_x==272)&&(block_y==96))
-        printf("");
-    if((block_x==112)&&(block_y==32))
-        printf("");
     if(((block_y)>>2)>0)
     {
         MB_MODE_INFO* ptop = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
@@ -674,8 +670,6 @@ int findPredictMode(
     mv->col*=8;
     mv->row*=8;
     cc_clamp_mv_ref(mv, ccAv1, block_x, block_y, block_size);
-    if((mv->col!=0)&&(mv->row!=0))
-        printf("");
 
     if(need_half_pixel)
     {
@@ -920,11 +914,13 @@ static void cc_apply_std_ref_stack(ccAv1_s *ccAv1, const CCStdMvRefs *refs) {
 
 static void cc_compute_std_mv_refs(ccAv1_s *ccAv1, int block_x, int block_y,
                                    BLOCK_SIZE bsize, CCStdMvRefs *out) {
-    static AV1_COMMON *s_cm = NULL;
-    static RefCntBuffer *s_cur_buf = NULL;
+    AV1_COMMON *s_cm = (AV1_COMMON *)ccAv1->std_refs_cm;
+    RefCntBuffer *s_cur_buf = (RefCntBuffer *)ccAv1->std_refs_cur_buf;
     if (s_cm == NULL) {
         s_cm = (AV1_COMMON *)calloc(1, sizeof(AV1_COMMON));
         s_cur_buf = (RefCntBuffer *)calloc(1, sizeof(RefCntBuffer));
+        ccAv1->std_refs_cm = s_cm;
+        ccAv1->std_refs_cur_buf = s_cur_buf;
     }
     s_cm->features = ccAv1->features;
     s_cm->features.allow_ref_frame_mvs = false;
@@ -989,7 +985,9 @@ static int64_t cc_inter_eval_mode_cand(
     MACROBLOCKD xd;
     if (!is_inter) cc_setup_if_xd(ccAv1, block_x, block_y, bsize, luma_tx_size, &xd);
 
-    tran_low_t qcoeff[3][4096], dqcoeff[3][4096];
+    CCRdoScratch *rs = (CCRdoScratch *)ccAv1->rdo_scratch;
+    tran_low_t (*qcoeff)[4096] = rs->qcoeff;
+    tran_low_t (*dqcoeff)[4096] = rs->dqcoeff;
     uint16_t eob[3] = {0, 0, 0};
     uint8_t ent[3] = {0, 0, 0};
     TX_TYPE plane_tx_type[3] = {DCT_DCT, DCT_DCT, DCT_DCT};
@@ -1119,12 +1117,13 @@ static int64_t cc_inter_eval_mode_cand(
         ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][pixel_offset / 16] = ent[plane];
     }
 
-    uint8_t dummy_buf[8192];
+    uint8_t *dummy_buf = rs->dummy_buf;
     aom_writer test_w;
     memset(&test_w, 0, sizeof(test_w));
     aom_start_encode(&test_w, dummy_buf);
     test_w.allow_update_cdf = 1;
-    FRAME_CONTEXT fc_backup = *ccAv1->tile_ctx;
+    FRAME_CONTEXT *fc_backup = &rs->fc_backup;
+    *fc_backup = *ccAv1->tile_ctx;
     aom_writer *real_w = ccAv1->w;
     ccAv1->w = &test_w;
 
@@ -1136,7 +1135,7 @@ static int64_t cc_inter_eval_mode_cand(
 
     const int total_bits = aom_stop_encode(&test_w);
     ccAv1->w = real_w;
-    *ccAv1->tile_ctx = fc_backup;
+    *ccAv1->tile_ctx = *fc_backup;
 
     return (int64_t)total_bits * rdmult + (int64_t)dist * 128;
 }
@@ -1345,12 +1344,6 @@ int inter_prediction(
 
 //    printf("mb: %d,%d\n",block_x>>2,block_y>>2);
 
-    if((block_x==60)&&(block_y==26))
-        printf("");
-    if((block_x==60*4)&&(block_y==26*4))
-        printf("");
-    if((block_x==40*4)&&(block_y==46*4))
-        printf("");
 
     if(enc_dec_debug!=NULL)
     {
@@ -1424,12 +1417,6 @@ int inter_prediction(
             int ref_mv_idx_1 = 0;
             MV mv_1={0,0};
             PREDICTION_MODE mbmi_mode1=NEWMV;
-            if((block_x==24)&&(block_y==24)&&(block_size==8)&&(ccAv1->current_frame.frame_number==2))
-                printf("");
-            if((block_x==48)&&(block_y==32)&&(block_size==8)&&(ccAv1->current_frame.frame_number==1))
-                printf("");
-            if(ccAv1->encoding_stage == 1)
-                printf("");
             if(is_inter==1)
             {
 #if 1
@@ -1452,7 +1439,6 @@ int inter_prediction(
 #else
                 if((mv_1.row!=mv.row)||(mv_1.col!=mv.col)||(ref_mv_idx_1!=ref_mv_idx)||(mbmi_mode1!=mbmi_mode))
                 {
-                    printf("");
                     mv_1.row = 0;
                     mv_1.col = 0;
                     ref_mv_idx_1 = 0;
@@ -1489,8 +1475,9 @@ int inter_prediction(
                     ccAv1->mi_grid_base[idx]->palette_mode_info =  palette_mode_info_t;
                 }
 
-            tran_low_t saved_qcoeff[3][4096];
-            tran_low_t saved_dqcoeff[3][4096];
+            CCRdoScratch *rs_pre = (CCRdoScratch *)ccAv1->rdo_scratch;
+            tran_low_t (*saved_qcoeff)[4096] = rs_pre->pre_qcoeff;
+            tran_low_t (*saved_dqcoeff)[4096] = rs_pre->pre_dqcoeff;
             uint16_t saved_eob[3] = {0,0,0};
             uint8_t saved_ent[3] = {0,0,0};
             TX_SIZE plane_tx[3] = {0,0,0};

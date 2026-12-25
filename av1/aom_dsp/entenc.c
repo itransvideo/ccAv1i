@@ -111,7 +111,7 @@ static void od_ec_enc_normalize(od_ec_enc *enc, od_ec_enc_window low,
     mask = mask - 0x01;
     output = output & mask;
 
-      if((*pEncoding_stage)==1)
+      if(!pEncoding_stage || (*pEncoding_stage)==1)
       {
     // Write data in a single operation
     write_enc_data_to_out_buf(out, offs, output, carry, &enc->offs,

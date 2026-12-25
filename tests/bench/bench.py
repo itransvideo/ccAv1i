@@ -250,7 +250,7 @@ def run_candidate_point(cfg_label: str, binary: Path, cq: int, frames: int,
     mapping = {"width": w, "height": h, "cq_level": cq, "frames": frames,
                "fps_int": fps_num // fps_den if fps_den == 1 else round(fps_num / fps_den),
                "out": str(ivf_path), "input": str(source)}
-    cmd = [str(binary)] + fmt_template(tpl, mapping)
+    cmd = [str(binary)] + fmt_template(tpl, mapping) + [f"--recon={pdir / 'ccav1_rec.yuv'}"]
     er = run_measured(cmd, cwd=pdir, timeout=timeout, work_dir=pdir, tag="enc")
     base = {"cfg": cfg_label, "cq_level": cq, "frames_expected": frames, "cmd": cmd,
             "point_dir": str(pdir), "encode_rc": er["child_rc"], "encode_rc_str": er["child_rc_str"]}

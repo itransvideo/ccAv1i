@@ -1180,7 +1180,7 @@ ccAv1_s *ccAv1)
     PARTITION_CONTEXT left_partition_context[MAX_MIB_SIZE],top_partition_context[MAX_MIB_SIZE];
     ENTROPY_CONTEXT left_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE], top_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE];
     TXFM_CONTEXT left_txfm_context_buffer[MAX_MIB_SIZE],top_txfm_context_buffer[MAX_MIB_SIZE];
-    MB_MODE_INFO mi_grid_base_mb[16][16];
+    MB_MODE_INFO (*mi_grid_base_mb)[16] = (MB_MODE_INFO (*)[16])malloc(sizeof(MB_MODE_INFO) * 16 * 16);
     int x_pos_mb=(block_x>>6)*16;
     int p4x4=(block_x>>6)*16+(block_y>>6)*16*ccAv1->mi_grid_base_stride;
     
@@ -1276,6 +1276,7 @@ ccAv1_s *ccAv1)
             }
     }
     memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
+    free(mi_grid_base_mb);
     return 0;
 }
 
@@ -1295,7 +1296,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Depth_First(
         PARTITION_CONTEXT left_partition_context[MAX_MIB_SIZE],top_partition_context[MAX_MIB_SIZE];
         ENTROPY_CONTEXT left_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE], top_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE];
         TXFM_CONTEXT left_txfm_context_buffer[MAX_MIB_SIZE],top_txfm_context_buffer[MAX_MIB_SIZE];
-        MB_MODE_INFO mi_grid_base_mb[16][16];
+        MB_MODE_INFO (*mi_grid_base_mb)[16] = (MB_MODE_INFO (*)[16])malloc(sizeof(MB_MODE_INFO) * 16 * 16);
         int x_pos_mb=(block_x>>6)*16;
         int p4x4=(block_x>>6)*16+(block_y>>6)*16*ccAv1->mi_grid_base_stride;
         
@@ -1330,6 +1331,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Depth_First(
             }
         ccAv1->encoding_stage = 1;
         memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
+        free(mi_grid_base_mb);
     }
     if(ccAv1->partition[((block_y>>2)%16)][((block_x>>2)%16)]!=block_size)
         partition=PARTITION_SPLIT;

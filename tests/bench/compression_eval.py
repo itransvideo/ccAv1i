@@ -133,7 +133,8 @@ def eval_point(task):
     else:
         cmd = [
             binary, f"--width={w}", f"--height={h}", f"--cq-level={cq}",
-            f"--limit={frames}", "-o", str(ivf), clip["path"],
+            f"--limit={frames}", f"--recon={point_dir / 'ccav1_rec.yuv'}",
+            "-o", str(ivf), clip["path"],
         ]
         er = run_cmd(cmd, point_dir, timeout, point_dir / "enc_stdout.log", point_dir / "enc_stderr.log")
         enc_wall = er["wall_s"]

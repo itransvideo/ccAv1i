@@ -31,6 +31,11 @@ struct _ccAv1_s{
     int width,height,framerate;
     int SB_width,SB_height;
     int mi_width,mi_height;
+    int kf_interval;
+    void *std_refs_cm;
+    void *std_refs_cur_buf;
+    void *rdo_scratch;
+    RefCntBuffer init_ref_bufs[REF_FRAMES];
     unsigned char *ucp_stream;
     int bit_stream_length;
     int SB_size;
@@ -149,10 +154,27 @@ struct ccAv1EncoderConfig {
     int target_bitrate;
     int cq_level;
     int framerate;
+    int fps_den;
+    int kf_interval;
     int framelimit;
+    int inputfile_set;
+    int debug_enabled;
+    char inputfile[1024];
+    char reconfile[1024];
     char outputfile[1000];
     char temppath[1000];
 };
+
+typedef struct {
+    tran_low_t qcoeff[3][4096];
+    tran_low_t dqcoeff[3][4096];
+    tran_low_t pre_qcoeff[3][4096];
+    tran_low_t pre_dqcoeff[3][4096];
+    uint8_t dummy_buf[8192];
+    FRAME_CONTEXT fc_backup;
+} CCRdoScratch;
+
+void cc_encode_free(ccAv1_s *ccAv1);
 void cc_clear_context(ccAv1_s* pccAv1);
 
 #endif /* cc_video_enc_h */

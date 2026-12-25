@@ -43,7 +43,8 @@ extern void update_sharpness(loop_filter_info_n *lfi, int sharpness_lvl);
 extern void set_default_lf_deltas(struct loopfilter *lf);
 extern int quantizer_to_qindex[];
 
-int *pEncoding_stage;
+static int cc_default_encoding_stage = 1;
+int *pEncoding_stage = &cc_default_encoding_stage;
 
 BLOCK_SIZE getBsize(int block_size)
 {
@@ -249,7 +250,8 @@ int cc_encode_frame(
 //    ccAv1->current_frame.refresh_frame_flags = 2;
     ccAv1->tile_ctx = ccAv1->fc;
     
-    ccAv1->w = malloc(sizeof(aom_writer));
+    if (ccAv1->w == NULL) ccAv1->w = (aom_writer *)aom_calloc(1, sizeof(aom_writer));
+    pEncoding_stage = &ccAv1->encoding_stage;
     aom_start_encode(ccAv1->w, output_frame_data);
     ccAv1->w->allow_update_cdf = 1;
     
@@ -580,6 +582,8 @@ void* cc_encode_init(
     pccAv1->total_frame_counter = 0;
     
     pccAv1->pccAv1_SB = aom_calloc(1,sizeof(ccAv1_SB_s));
+    pccAv1->w = (aom_writer *)aom_calloc(1, sizeof(aom_writer));
+    pccAv1->kf_interval = 100;
     
     cc_encode_create_frame(&pccAv1->pRecon_frame,width,height,64);
     cc_encode_create_frame(&pccAv1->pRef_frame,width,height,64);
@@ -621,8 +625,8 @@ void* cc_encode_init(
     memset(pccAv1->frame_parallel_level,0,sizeof(pccAv1->frame_parallel_level)*MAX_STATIC_GF_GROUP_LENGTH);
     for(int i=0;i<REF_FRAMES;i++)
     {
-        pccAv1->ref_frame_map[i]= aom_calloc(1,sizeof(RefCntBuffer));
-        memset(pccAv1->ref_frame_map[i],0,sizeof(RefCntBuffer));
+        memset(&pccAv1->init_ref_bufs[i], 0, sizeof(RefCntBuffer));
+        pccAv1->ref_frame_map[i]= &pccAv1->init_ref_bufs[i];
         pccAv1->remapped_ref_idx[i]=0;
         pccAv1->refresh[i]=0;
         pccAv1->fb_of_context_type[i]=0;
@@ -651,8 +655,45 @@ void* cc_encode_init(
     pccAv1->rate_correction_factors[KF_STD] = 1.0;
     
     pccAv1->encoding_stage = 1;
+    pccAv1->rdo_scratch = aom_calloc(1, sizeof(CCRdoScratch));
 
     return pccAv1;
+}
+
+void cc_encode_free(ccAv1_s *ccAv1)
+{
+    if (ccAv1 == NULL) return;
+    extern void av1_free_above_context_buffers(CommonContexts *above_contexts);
+    ccAv1_frame_s *frames[4] = {ccAv1->pRecon_frame, ccAv1->pCur_frame, ccAv1->pRef_frame, ccAv1->pLast_frame};
+    for (int f = 0; f < 4; ++f) {
+        ccAv1_frame_s *fr = frames[f];
+        if (fr) {
+            for (int p = 0; p < 3; ++p) free(fr->pYUV[p]);
+            free(fr);
+        }
+    }
+    if (ccAv1->mi_grid_base) {
+        const int n = ccAv1->mi_width * ccAv1->mi_height;
+        for (int i = 0; i < n; ++i) aom_free(ccAv1->mi_grid_base[i]);
+        aom_free(ccAv1->mi_grid_base);
+    }
+    aom_free(ccAv1->pccAv1_SB);
+    if (ccAv1->w) aom_free(ccAv1->w);
+    aom_free(ccAv1->coeff_buffer_base);
+    aom_free(ccAv1->coeff_buffer_pool.tcoeff);
+    aom_free(ccAv1->coeff_buffer_pool.eobs);
+    aom_free(ccAv1->coeff_buffer_pool.entropy_ctx);
+    av1_free_above_context_buffers(&ccAv1->above_contexts);
+    aom_free(ccAv1->fc);
+    aom_free(ccAv1->default_frame_context);
+    if (ccAv1->buffer_pool) {
+        aom_free(ccAv1->buffer_pool->frame_bufs);
+        aom_free(ccAv1->buffer_pool);
+    }
+    free(ccAv1->std_refs_cm);
+    free(ccAv1->std_refs_cur_buf);
+    aom_free(ccAv1->rdo_scratch);
+    aom_free(ccAv1);
 }
 
 int setCurFrame(
@@ -1220,184 +1261,211 @@ int cc_write_uncompressed_header_obu(
   size = aom_wb_bytes_written(&wb);
   return size;
 }
-ccav1_codec_arg_definitions_t g_ccav1_codec_arg_defs = {
-    .width = ARG_DEF("w", "width", 1, "Frame width"),
-    .height = ARG_DEF("h", "height", 1, "Frame height"),
-    .target_bitrate = ARG_DEF(NULL, "target-bitrate", 1, "Bitrate (kbps)"),
-    .cq_level =
-        ARG_DEF(NULL, "cq-level", 1, "Constant/Constrained Quality level"),
-    .limit = ARG_DEF(NULL, "limit", 1, "Stop encoding after n input frames"),
-    .outputfile = ARG_DEF("o", "output", 1, "Output filename"),
-    .framerate = ARG_DEF(NULL, "fps", 1, "Stream frame rate (rate/scale)"),
+static const struct arg_def cc_arg_width = ARG_DEF("w", "width", 1, "Frame width");
+static const struct arg_def cc_arg_height = ARG_DEF("h", "height", 1, "Frame height");
+static const struct arg_def cc_arg_bitrate = ARG_DEF(NULL, "target-bitrate", 1, "Bitrate (kbps)");
+static const struct arg_def cc_arg_cq = ARG_DEF(NULL, "cq-level", 1, "Constant Quality level (0-63)");
+static const struct arg_def cc_arg_limit = ARG_DEF(NULL, "limit", 1, "Stop encoding after n input frames (default all)");
+static const struct arg_def cc_arg_output = ARG_DEF("o", "output", 1, "Output filename");
+static const struct arg_def cc_arg_fps = ARG_DEF(NULL, "fps", 1, "Frame rate (e.g. 30 or 30000/1001)");
+static const struct arg_def cc_arg_kf = ARG_DEF(NULL, "kf-interval", 1, "Keyframe interval in frames (default 100)");
+static const struct arg_def cc_arg_kf2 = ARG_DEF(NULL, "kf-max-dist", 1, "Alias for kf-interval");
+static const struct arg_def cc_arg_recon = ARG_DEF(NULL, "recon", 1, "Optional output path for reconstructed YUV");
+static const struct arg_def cc_arg_debug = ARG_DEF(NULL, "debug", 0, "Enable encoder block debug log");
 
-};
 void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
 {
     char **argi, **argj;
     struct arg arg;
     char **argv_local = (char **)*argv;
-    
+
     memset(global, 0, sizeof(*global));
+    global->cq_level = -1;
+    global->kf_interval = 100;
+    global->framerate = 30;
+    global->fps_den = 1;
+
     for (argi = argj = argv_local; (*argj = *argi); argi += arg.argv_step) {
         arg.argv_step = 1;
-        if (arg_match(&arg, &g_ccav1_codec_arg_defs.width, argi)) {
+        if (arg_match(&arg, &cc_arg_width, argi)) {
             global->width = arg_parse_uint(&arg);
-        } else if (arg_match(&arg, &g_ccav1_codec_arg_defs.height, argi)) {
+        } else if (arg_match(&arg, &cc_arg_height, argi)) {
             global->height = arg_parse_uint(&arg);
-        } else if (arg_match(&arg, &g_ccav1_codec_arg_defs.target_bitrate, argi)) {
+        } else if (arg_match(&arg, &cc_arg_bitrate, argi)) {
             global->target_bitrate = arg_parse_uint(&arg);
-        } else if (arg_match(&arg, &g_ccav1_codec_arg_defs.cq_level, argi)) {
-            global->cq_level = arg_parse_uint(&arg);
-        } else if (arg_match(&arg, &g_ccav1_codec_arg_defs.framerate, argi)) {
-            global->framerate = arg_parse_int(&arg);
-        } else if (arg_match(&arg, &g_ccav1_codec_arg_defs.outputfile, argi)) {
-            int len = strlen(arg.val);
-            memcpy(global->outputfile,arg.val,len);
-            for(int j=len;j>0;j--)
-            {
-                if(arg.val[j]=='/')
-                {
-                    memcpy(global->temppath,arg.val,j+1);
-                    break;
+        } else if (arg_match(&arg, &cc_arg_cq, argi)) {
+            global->cq_level = arg_parse_int(&arg);
+        } else if (arg_match(&arg, &cc_arg_fps, argi)) {
+            const char *s = arg.val;
+            char *endp = NULL;
+            long num = strtol(s, &endp, 10);
+            long den = 1;
+            if (endp && *endp == '/') den = strtol(endp + 1, &endp, 10);
+            if (num <= 0 || den <= 0) {
+                fprintf(stderr, "Invalid fps value: %s\n", s);
+                exit(1);
+            }
+            global->framerate = (int)num;
+            global->fps_den = (int)den;
+        } else if (arg_match(&arg, &cc_arg_kf, argi) || arg_match(&arg, &cc_arg_kf2, argi)) {
+            global->kf_interval = arg_parse_int(&arg);
+        } else if (arg_match(&arg, &cc_arg_recon, argi)) {
+            snprintf(global->reconfile, sizeof(global->reconfile), "%s", arg.val);
+        } else if (arg_match(&arg, &cc_arg_debug, argi)) {
+            global->debug_enabled = 1;
+        } else if (arg_match(&arg, &cc_arg_output, argi)) {
+            snprintf(global->outputfile, sizeof(global->outputfile), "%s", arg.val);
+            const char *slash = strrchr(arg.val, '/');
+            if (slash != NULL) {
+                size_t dirlen = (size_t)(slash - arg.val + 1);
+                if (dirlen < sizeof(global->temppath)) {
+                    memcpy(global->temppath, arg.val, dirlen);
+                    global->temppath[dirlen] = '\0';
                 }
             }
-//            strcmp(global->outputfile,arg.val);
-        } else if (arg_match(&arg, &g_ccav1_codec_arg_defs.limit, argi)) {
+        } else if (arg_match(&arg, &cc_arg_limit, argi)) {
             global->framelimit = arg_parse_uint(&arg);
         } else {
+            if (argi != argv_local && argi[0][0] != '-' && !global->inputfile_set) {
+                snprintf(global->inputfile, sizeof(global->inputfile), "%s", argi[0]);
+                global->inputfile_set = 1;
+            }
             argj++;
         }
     }
+    *argj = NULL;
 }
-uint8_t getFrameType(ccAv1_s *enc_handle,int counter)
+uint8_t getFrameType(ccAv1_s *enc_handle, int counter)
 {
-    FRAME_TYPE frame_type=INTER_FRAME;
+    FRAME_TYPE frame_type = INTER_FRAME;
 #if (DEBUG_MODE==2)
-    if(debugData!=NULL){
-        fread(&frame_type,1,sizeof(FRAME_TYPE),debugData);
+    if (debugData != NULL) {
+        fread(&frame_type, 1, sizeof(FRAME_TYPE), debugData);
         return frame_type;
     }
 #endif
-
-    if(counter%100==0){
-        frame_type = KEY_FRAME;
-    }
+    const int kf_int = (enc_handle->kf_interval > 0) ? enc_handle->kf_interval : 100;
+    if (counter % kf_int == 0) frame_type = KEY_FRAME;
     return frame_type;
 }
 
-
-
 int main(int argc, const char * argv[]) {
-    
     struct ccAv1EncoderConfig global;
+    parse_global_config(&global, (const char ***)&argv);
 
-    parse_global_config(&global, &argv);
-    
-    int width= global.width;
-    int height=global.height;
-    int fix_q=-1;
-    char tempfile[1000];
-    
-    int err ,bitrate;
-    unsigned int yuv_size = (unsigned int)(width*height*1.5);
-    unsigned char *ucp_stream=(unsigned char *)malloc(1024*10);
+    int ret = 1;
+    FILE *fp_input_yuv = NULL;
+    FILE *fp_output_yuv = NULL;
+    FILE *outputFile = NULL;
+    ccAv1_s *enc_handle = NULL;
+    unsigned char *ucp_yuv_frame = NULL;
+    uint8_t *dst = NULL;
+    uint8_t *tile_head = NULL;
 
-    ccAv1_s *enc_handle;
+    if (global.width <= 0 || global.height <= 0) {
+        fprintf(stderr, "Error: --width and --height must be positive integers.\n");
+        return 1;
+    }
+    if (!global.inputfile_set) {
+        fprintf(stderr, "Error: missing input YUV file path.\n");
+        return 1;
+    }
+    if (global.outputfile[0] == '\0') {
+        fprintf(stderr, "Error: missing output file (-o/--output).\n");
+        return 1;
+    }
+    if (strcmp(global.inputfile, global.outputfile) == 0) {
+        fprintf(stderr, "Error: input and output file paths must be different.\n");
+        return 1;
+    }
+
+    int fix_q = global.cq_level;
+    if (fix_q < 0) {
+        if (global.target_bitrate > 0) {
+            fprintf(stderr, "Error: CBR (--target-bitrate) is not supported yet; please specify --cq-level.\n");
+            return 1;
+        }
+        fix_q = 32;
+    }
+    if (fix_q > 63) fix_q = 63;
+
+    const int width = global.width;
+    const int height = global.height;
+    const unsigned int yuv_size = (unsigned int)(width * height * 1.5);
+    int bitrate = global.target_bitrate;
+    int fps_num = global.framerate > 0 ? global.framerate : 30;
+    int fps_den = global.fps_den > 0 ? global.fps_den : 1;
     int counter = 0;
-    
-    bitrate = global.target_bitrate;
-    fix_q = global.cq_level;
-    
-    FILE *fp_input_yuv = fopen(argv[argc-1],"r");
+    int sequenceHeadLength = 0, frameHeadLength = 0;
+    uint32_t total_size = 0;
+    int err = 0;
 
-    sprintf(tempfile,"%s%s",global.temppath,"ccav1_rec.yuv");
-    FILE *fp_output_yuv = fopen(tempfile,"w");
-    
-    FILE *outputFile = fopen(global.outputfile,"w");
-#if DUMP_BITSTREAM
-    if(dumpBitstream==NULL)
-    {
-        sprintf(tempfile,"%s%s",global.temppath,"dumpBitStream_my.txt");
-        dumpBitstream = fopen(tempfile,"w+");
-    }
-#endif
-#if DUMP_DATA
-    if(dumpData==NULL)
-    {
-        sprintf(tempfile,"%s%s",global.temppath,"dumpData_my.txt");
-        dumpData = fopen(tempfile,"w+");
-    }
-#endif
-    if(enc_dec_debug==NULL)
-    {
-        sprintf(tempfile,"%s%s",global.temppath,"enc_debug.txt");
-        enc_dec_debug = fopen(tempfile,"w+");
-    }
-
-    
-#if (DEBUG_MODE==2)
-    if(debugData==NULL)
-    {
-        sprintf(tempfile,"%s%s",global.temppath,"debugData");
-        debugData = fopen(tempfile,"r");
-    }
-    if(debugData_colormap==NULL)
-    {
-        sprintf(tempfile,"%s%s",global.temppath,"debugData_colormap");
-        debugData_colormap = fopen(tempfile,"r");
-    }
-#endif
-
-    struct aom_codec_enc_cfg cfg;
-    cfg.g_h=height;
-    cfg.g_w=width;
-    cfg.g_timebase.den=30;
-    cfg.g_timebase.num=1;
-    ivf_write_file_header(outputFile,&cfg,825251393, 0);
-
-    AV1LevelParams level_params;
-    level_params.keep_level_stats = 0;
-    int frame_header_count=0,sequenceHeadLength=0,frameHeadLength=0;
-    uint32_t total_size;
-    uint8_t dst[1024*2000],tile_head[100];
-    uint8_t *tile_data_curr = tile_head;
-
-    
-    enc_handle = cc_encode_init(width,height,ucp_stream);
-    
-    enc_handle->target_bandwidth = bitrate*1000;
-    pEncoding_stage=&enc_handle->encoding_stage;
+    uint8_t *ucp_stream_unused = NULL;
+    enc_handle = cc_encode_init(width, height, ucp_stream_unused);
+    if (enc_handle == NULL) goto cleanup;
+    enc_handle->kf_interval = global.kf_interval > 0 ? global.kf_interval : 100;
+    enc_handle->target_bandwidth = bitrate * 1000;
+    pEncoding_stage = &enc_handle->encoding_stage;
 
     cc_encoder_set(enc_handle);
     av1_rc_init_minq_luts();
-    
-    unsigned char *ucp_yuv_frame = (unsigned char*)malloc(yuv_size);
-    while(yuv_size==fread(ucp_yuv_frame,1,yuv_size,fp_input_yuv))
-    {
-#if DUMP_BITSTREAM
-        fprintf(dumpBitstream,"frame: %d\n",counter);
-        fflush(dumpBitstream);
-#endif
-        if(counter>=250)
-            printf("");
-        if(getFrameType(enc_handle,counter)==KEY_FRAME)
-        {
+
+    fp_input_yuv = fopen(global.inputfile, "rb");
+    if (fp_input_yuv == NULL) {
+        fprintf(stderr, "Error: cannot open input file: %s\n", global.inputfile);
+        goto cleanup;
+    }
+    if (global.reconfile[0] != '\0') {
+        fp_output_yuv = fopen(global.reconfile, "wb");
+        if (fp_output_yuv == NULL) {
+            fprintf(stderr, "Error: cannot open recon file: %s\n", global.reconfile);
+            goto cleanup;
+        }
+    }
+    outputFile = fopen(global.outputfile, "wb");
+    if (outputFile == NULL) {
+        fprintf(stderr, "Error: cannot open output file: %s\n", global.outputfile);
+        goto cleanup;
+    }
+    if (global.debug_enabled) {
+        char dbg_path[1100];
+        snprintf(dbg_path, sizeof(dbg_path), "%s%s", global.temppath, "enc_debug.txt");
+        if (enc_dec_debug != NULL) { fclose(enc_dec_debug); enc_dec_debug = NULL; }
+        enc_dec_debug = fopen(dbg_path, "w+");
+    }
+
+    struct aom_codec_enc_cfg cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.g_h = height;
+    cfg.g_w = width;
+    cfg.g_timebase.den = fps_num;
+    cfg.g_timebase.num = fps_den;
+    ivf_write_file_header(outputFile, &cfg, 0x31305641u, 0);
+
+    size_t dst_cap = (size_t)width * (size_t)height * 4u;
+    if (dst_cap < 4u * 1024u * 1024u) dst_cap = 4u * 1024u * 1024u;
+    dst = (uint8_t *)malloc(dst_cap);
+    tile_head = (uint8_t *)malloc(65536u);
+    ucp_yuv_frame = (unsigned char *)malloc(yuv_size);
+    if (dst == NULL || tile_head == NULL || ucp_yuv_frame == NULL) goto cleanup;
+
+    AV1LevelParams level_params;
+    memset(&level_params, 0, sizeof(level_params));
+    level_params.keep_level_stats = 0;
+    uint8_t *tile_data_curr = tile_head;
+    int frame_header_count = 0;
+
+    while (yuv_size == fread(ucp_yuv_frame, 1, yuv_size, fp_input_yuv)) {
+        if (getFrameType(enc_handle, counter) == KEY_FRAME) {
             enc_handle->current_frame.frame_type = KEY_FRAME;
             enc_handle->this_key_frame_forced = true;
-            if(counter==0)enc_handle->this_key_frame_forced =false;
-        }
-        else
-        {
+            if (counter == 0) enc_handle->this_key_frame_forced = false;
+        } else {
             enc_handle->current_frame.frame_type = INTER_FRAME;
         }
-#if (DEBUG_MODE==2)
-        if(debugData!=NULL){
-            fread(&enc_handle->quant_params.base_qindex,1,sizeof(int),debugData);
-        }
-#endif
 
-        if(fix_q!=-1){
-            if(fix_q > 63) fix_q = 63;
+        if (fix_q != -1) {
+            if (fix_q > 63) fix_q = 63;
             enc_handle->quant_params.base_qindex = quantizer_to_qindex[fix_q];
             if (enc_handle->current_frame.frame_type == KEY_FRAME) {
                 enc_handle->quant_params.base_qindex = AOMMAX(1, (int)round(enc_handle->quant_params.base_qindex * 0.65));
@@ -1405,23 +1473,19 @@ int main(int argc, const char * argv[]) {
             enc_handle->last_boosted_qindex = enc_handle->quant_params.base_qindex;
         }
 
-        if(enc_handle->current_frame.frame_type == KEY_FRAME)
-        {
-            cc_write_sequence_header(enc_handle,dst,&sequenceHeadLength);
-
+        if (enc_handle->current_frame.frame_type == KEY_FRAME) {
+            cc_write_sequence_header(enc_handle, dst, &sequenceHeadLength);
             enc_handle->update_type[enc_handle->gf_frame_index] = KF_UPDATE;
             enc_handle->gf_frame_index = 0;
             enc_handle->frame_number = 0;
         }
-        if(enc_handle->current_frame.frame_type == INTER_FRAME)
-        {
+        if (enc_handle->current_frame.frame_type == INTER_FRAME) {
             enc_handle->update_type[enc_handle->gf_frame_index] = LF_UPDATE;
             enc_handle->frames_since_key++;
         }
         enc_handle->current_frame.frame_number = enc_handle->frame_number;
-        
+
         cc_calc_target_frame_size_one_pass_cbr(enc_handle);
-//        cc_pick_q_and_bounds_no_stats_cbr(enc_handle);
         cc_pick_filter_level(enc_handle);
 
         cc_assign_cur_frame_new_fb(enc_handle);
@@ -1429,9 +1493,11 @@ int main(int argc, const char * argv[]) {
         cc_inter_frame_update_refframes(enc_handle);
 
         PackBSParams pack_bs_params;
+        memset(&pack_bs_params, 0, sizeof(pack_bs_params));
         struct aom_write_bit_buffer saved_wb;
+        memset(&saved_wb, 0, sizeof(saved_wb));
 
-        pack_bs_params.dst = dst+sequenceHeadLength;
+        pack_bs_params.dst = dst + sequenceHeadLength;
         pack_bs_params.curr_tg_hdr_size = 0;
         pack_bs_params.is_last_tile_in_tg = 1;
         pack_bs_params.new_tg = 1;
@@ -1442,74 +1508,76 @@ int main(int argc, const char * argv[]) {
         pack_bs_params.tile_row = 0;
         pack_bs_params.tile_data_curr = tile_data_curr;
         pack_bs_params.total_size = &total_size;
-//        if(counter>=2) enc_handle->features.primary_ref_frame=3;
 
-        
-        cc_write_frame_header(enc_handle,&pack_bs_params,tile_head,&frameHeadLength);
+        cc_write_frame_header(enc_handle, &pack_bs_params, tile_data_curr, &frameHeadLength);
 
-        err = setCurFrame(ucp_yuv_frame,enc_handle);
-        err = cc_encode_frame(enc_handle,pack_bs_params.dst);
-        err = writeReconYUV(fp_output_yuv,enc_handle);
-        
+        err = setCurFrame(ucp_yuv_frame, enc_handle);
+        if (err) goto cleanup;
+        err = cc_encode_frame(enc_handle, pack_bs_params.dst);
+        if (err) goto cleanup;
+        if (fp_output_yuv) writeReconYUV(fp_output_yuv, enc_handle);
+
         size_t length_field_size =
-            av1_obu_memmove(sequenceHeadLength+1, pack_bs_params.curr_tg_hdr_size+enc_handle->w->pos-1, dst);
-        av1_write_uleb_obu_size(sequenceHeadLength+1, pack_bs_params.curr_tg_hdr_size+enc_handle->w->pos-1, dst);
-        
-        int frame_size =(int) (sequenceHeadLength+pack_bs_params.curr_tg_hdr_size+enc_handle->w->pos+length_field_size);
+            av1_obu_memmove(sequenceHeadLength + 1, pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos - 1, dst);
+        av1_write_uleb_obu_size(sequenceHeadLength + 1, pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos - 1, dst);
+
+        int frame_size = (int)(sequenceHeadLength + pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos + length_field_size);
         {
             uint32_t obu_header_size = 1;
             const uint32_t obu_payload_size = 0;
             length_field_size = aom_uleb_size_in_bytes(0);
-
             const size_t move_offset = obu_header_size + length_field_size;
             memmove(dst + move_offset, dst, frame_size);
-            obu_header_size =
-                av1_write_obu_header(&level_params, &frame_header_count,
-                                     OBU_TEMPORAL_DELIMITER, 0, dst);
-
-            // OBUs are preceded/succeeded by an unsigned leb128 coded integer.
-            av1_write_uleb_obu_size(obu_header_size, obu_payload_size,dst);
-
+            obu_header_size = av1_write_obu_header(&level_params, &frame_header_count,
+                                                   OBU_TEMPORAL_DELIMITER, 0, dst);
+            av1_write_uleb_obu_size(obu_header_size, obu_payload_size, dst);
         }
-        ivf_write_frame_header(outputFile, counter, frame_size+2);
-        fwrite(dst,1, frame_size+2, outputFile);
-        fflush(outputFile);
-        
-        cc_update_rate_correction_factors(enc_handle,frame_size);
-        cc_update_buffer_level(enc_handle,frame_size);
+        ivf_write_frame_header(outputFile, counter, frame_size + 2);
+        fwrite(dst, 1, frame_size + 2, outputFile);
+
+        cc_update_rate_correction_factors(enc_handle, frame_size);
+        cc_update_buffer_level(enc_handle, frame_size);
 
         total_size = 0;
         sequenceHeadLength = 0;
         enc_handle->gf_frame_index++;
         enc_handle->frame_number++;
-        if(enc_handle->current_frame.frame_type == KEY_FRAME)
-        {
+        if (enc_handle->current_frame.frame_type == KEY_FRAME) {
             enc_handle->frames_since_key = 0;
         }
 
-//        fwrite(tile_data_curr,1,pack_bs_params.curr_tg_hdr_size+(*pack_bs_params.total_size),outputFile);
-//        fwrite(enc_handle->w->buffer,1,enc_handle->w->pos,outputFile);
-        printf("encode frame %d  q=%d factor=%.5f,%.5f\n",counter++, enc_handle->quant_params.base_qindex,enc_handle->rate_correction_factors[3],enc_handle->rate_correction_factors[0]);
-        if (counter>=global.framelimit) break;
+        counter++;
+        if (global.framelimit > 0 && counter >= global.framelimit) break;
         enc_handle->total_frame_counter++;
     }
-    
-    fseek(outputFile,0,SEEK_SET);
-    ivf_write_file_header(outputFile,&cfg,825251393, counter);
-    fclose(outputFile);
+    if (ferror(fp_input_yuv)) {
+        fprintf(stderr, "Error: failed while reading input YUV.\n");
+        goto cleanup;
+    }
 
-    free(ucp_yuv_frame);
-    free(ucp_stream);
-    fclose(fp_input_yuv);
-    fclose(fp_output_yuv);
+    if (counter == 0) {
+        fprintf(stderr, "Error: input YUV contains no complete frame of size %d x %d.\n", width, height);
+        goto cleanup;
+    }
+
+    fseek(outputFile, 0, SEEK_SET);
+    ivf_write_file_header(outputFile, &cfg, 0x31305641u, counter);
+    ret = 0;
+
+cleanup:
+    if (outputFile) fclose(outputFile);
+    if (fp_output_yuv) fclose(fp_output_yuv);
+    if (fp_input_yuv) fclose(fp_input_yuv);
+    if (enc_dec_debug) { fclose(enc_dec_debug); enc_dec_debug = NULL; }
 #if DUMP_BITSTREAM
-    if(dumpBitstream!=NULL)
-        fclose(dumpBitstream);
-#endif
-#if (DEBUG_MODE==2)
-    if(debugData!=NULL)fclose(debugData);
+    if (dumpBitstream) { fclose(dumpBitstream); dumpBitstream = NULL; }
 #endif
 #if DUMP_DATA
-    if(dumpData!=NULL)fclose(dumpData);
+    if (dumpData) { fclose(dumpData); dumpData = NULL; }
 #endif
+    free(ucp_yuv_frame);
+    free(dst);
+    free(tile_head);
+    cc_encode_free(enc_handle);
+    return ret;
 }
