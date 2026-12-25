@@ -604,85 +604,72 @@ int findPredictMode(
     int rate0 = cc_get_mv_rate(ccAv1,mv0);
     int rdbest = RDCOST(rdmult, rate0, fsad0);
 
-//    if((fsad0/(block_size*block_size))<sad_threshold)
-//    {
-//        mv->col=mv->row=0;
-//        need_half_pixel=0;
-//    }
-//    else
     {
-        MV mv_off1[8]={
-            {-2,0},{-1,1},{0,2},{1,1},{2,0},{1,-1},{0,-2},{-1,-1}
+        (void)sad_threshold;
+        (void)fsad0;
+        static const int py_steps[6] = {32, 16, 8, 4, 2, 1};
+        static const MV nb8[8] = {
+            {-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1}
         };
-        MV mv_off2[4]={
-            {-1,0},{0,1},{1,0},{0,-1}
-        };
-        int start_x=0,start_y=0;
-        float sads_t;
-        int dirs=0,cand=0;
-        MV *pMV,start_mv[3];
-        
-        mv->col=mv->row=0;
-        start_mv[0].col = mv->col;
-        start_mv[0].row = mv->row;
+        MV starts[5];
+        int n_starts = 0;
+        starts[n_starts++] = (MV){0, 0};
+        for (int i = 0; i < ccAv1->refmv_count && n_starts < 5; ++i) {
+            MV sm = {ccAv1->ref_mv_stack[i].this_mv.as_mv.row / 8,
+                     ccAv1->ref_mv_stack[i].this_mv.as_mv.col / 8};
+            int dup = 0;
+            for (int k = 0; k < n_starts; ++k)
+                if (starts[k].row == sm.row && starts[k].col == sm.col) dup = 1;
+            if (!dup) starts[n_starts++] = sm;
+        }
 
-        do
-        {
-            int needStep2=1;
-            for(int step=0;step<2 ;step++)
-            {
-                if(step==0)
-                {
-                    dirs=8;
-                    pMV=mv_off1;
-                }
-                else
-                {
-                    dirs=4;
-                    pMV=mv_off2;
-                    if(needStep2==0)
-                        break;
-                }
-                for(int d=0;d<dirs;d++)
-                {
-                    MV mv_off = pMV[d];
-                    MV newMv = {start_mv[step].row+mv_off.row,start_mv[step].col+mv_off.col};
-                    
-                    newMv.col = CLIP(newMv.col, -64, 64);
-                    newMv.row = CLIP(newMv.row, -64, 64);
-                    newMv.col = CLIP(newMv.col, -block_x, ccAv1->width - block_x - block_size);
-                    newMv.row = CLIP(newMv.row, -block_y, ccAv1->height - block_y - block_size);
-                    sads_t=sad(src_buf,
-                                 src_stride,
-                                 ref_address+newMv.row*ref_stride+newMv.col,
-                                 ref_stride,block_size,block_size);
-                    
-                    int rate = cc_get_mv_rate(ccAv1,newMv);
-                    int rd = RDCOST(rdmult, rate, sads_t);
+        int best_x = 0, best_y = 0;
+        uint64_t best_sad_fp = (uint64_t)sad(src_buf, src_stride, ref_address, ref_stride, block_size, block_size);
 
-//                    if(rd<rdbest)
-                    if(sads_t<fsad0)
-                    {
-                        start_mv[step+1].col = newMv.col;
-                        start_mv[step+1].row = newMv.row;
-                        rdbest = rd;
-                        fsad0 = sads_t;
-                        mv->col = start_mv[step+1].col;
-                        mv->row = start_mv[step+1].row;
-//                        needStep2 = 1;
+        for (int si = 0; si < n_starts; ++si) {
+            int cur_x = CLIP(starts[si].col, -64, 64);
+            int cur_y = CLIP(starts[si].row, -64, 64);
+            cur_x = CLIP(cur_x, -block_x, ccAv1->width - block_x - block_size);
+            cur_y = CLIP(cur_y, -block_y, ccAv1->height - block_y - block_size);
+            uint64_t cur_sad = (uint64_t)sad(src_buf, src_stride,
+                                              ref_address + cur_y * ref_stride + cur_x,
+                                              ref_stride, block_size, block_size);
+            if (cur_sad < best_sad_fp) {
+                best_sad_fp = cur_sad;
+                best_x = cur_x;
+                best_y = cur_y;
+            }
+            for (int li = 0; li < 6; ++li) {
+                const int step = py_steps[li];
+                int next_x = cur_x, next_y = cur_y;
+                uint64_t step_best_sad = cur_sad;
+                for (int d = 0; d < 8; ++d) {
+                    int nx = CLIP(cur_x + nb8[d].col * step, -64, 64);
+                    int ny = CLIP(cur_y + nb8[d].row * step, -64, 64);
+                    nx = CLIP(nx, -block_x, ccAv1->width - block_x - block_size);
+                    ny = CLIP(ny, -block_y, ccAv1->height - block_y - block_size);
+                    if (nx == cur_x && ny == cur_y) continue;
+                    uint64_t nsad = (uint64_t)sad(src_buf, src_stride,
+                                                   ref_address + ny * ref_stride + nx,
+                                                   ref_stride, block_size, block_size);
+                    if (nsad < step_best_sad) {
+                        step_best_sad = nsad;
+                        next_x = nx;
+                        next_y = ny;
                     }
                 }
+                cur_x = next_x;
+                cur_y = next_y;
+                cur_sad = step_best_sad;
+                if (cur_sad < best_sad_fp) {
+                    best_sad_fp = cur_sad;
+                    best_x = cur_x;
+                    best_y = cur_y;
+                }
             }
-            if(cand<ccAv1->refmv_count)
-            {
-                start_mv[0].col = ccAv1->ref_mv_stack[cand].this_mv.as_mv.col>>3;
-                start_mv[0].row = ccAv1->ref_mv_stack[cand].this_mv.as_mv.row>>3;
-            }
-            else
-                break;
-            cand++;
-//            break;
-        }while(cand<=AOMMIN(3,ccAv1->refmv_count));
+        }
+        mv->col = best_x;
+        mv->row = best_y;
     }
     mv->col*=8;
     mv->row*=8;
