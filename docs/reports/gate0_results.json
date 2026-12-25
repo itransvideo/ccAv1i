@@ -1,0 +1,260 @@
+{
+  "item1_negative_and_timing": {
+    "pass": true,
+    "clean_env_wall_s": 40.14,
+    "limit_s": 900,
+    "negative_release_missing": {
+      "rc": 1,
+      "json_created": false,
+      "md_created": false,
+      "stderr_tail": "[FAIL] baseline aborted: BenchFailure: Release encoder binary missing/not executable: /var/folders/h4/qpp1bzdx51d_yfzr2d763vfr0000gn/T/gate0_neg_3k9vejd7/missing_ccAv1i\n"
+    },
+    "negative_debug_missing": {
+      "rc": 1,
+      "json_created": false,
+      "md_created": false
+    },
+    "negative_midrun_qp0_bad_stream": {
+      "rc": 1,
+      "json_created": false,
+      "md_created": false,
+      "stderr_tail": "nal information: Failed to decode tile data\\n', 'yuv_path': '/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/build/baseline_work/Release_cq0_kh9c8rx5/dec_aomdec.yuv'} (point logs in /Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/build/baseline_work/Release_cq0_kh9c8rx5; no BD report written)\n"
+    },
+    "existing_good_reports_untouched": true
+  },
+  "item2_reference_and_decoders": {
+    "pass": true,
+    "ref_aomenc_no_custom_print": true,
+    "tools_sha256_match": true,
+    "decoders_checked_on_ref10": {
+      "ref_aomdec": true,
+      "dav1d": true,
+      "ffmpeg_libdav1d": true,
+      "ffmpeg_libaom": true
+    },
+    "ffmpeg_decoders_availability": {
+      "libaom-av1": true,
+      "libdav1d": true,
+      "native_name_av1_listed": true,
+      "note": "On this host (Apple M1 without HW AV1 decode), ffmpeg '-c:v av1' maps to a hardware wrapper that fails even on clean aomenc streams ('Your platform doesn't support hardware accelerated AV1 decoding'). Locked software decoders for verification are: pristine ref_aomdec, dav1d CLI, and ffmpeg -c:v libdav1d / -c:v libaom-av1."
+    },
+    "ffmpeg_native_av1_probe_info": {
+      "rc": 178,
+      "rc_str": "178",
+      "decoded_frames": 0,
+      "stderr_tail": "rawvideo @ 0x159e090f0] Task finished with error code: -22 (Invalid argument)\n[vost#0:0/rawvideo @ 0x159e090f0] Terminating thread with return code -22 (Invalid argument)\n[out#0/rawvideo @ 0x600003240540] Nothing was written into output file, because at least one of its streams received no packets.\n"
+    }
+  },
+  "item3_git_hygiene": {
+    "xcuserdata_in_git_ls_files": [],
+    "root_junk_absent": true,
+    "gitignore_exists": true
+  },
+  "item4_licenses_and_headers": {
+    "LICENSE_diff_rc": 0,
+    "PATENTS_diff_rc": 0,
+    "sample_count": 20,
+    "header_ok_count": 20,
+    "pass": true,
+    "sample_details": [
+      {
+        "file": "av1/config/aom_config.h",
+        "ok": true
+      },
+      {
+        "file": "av1/aom_dsp/grain_table.h",
+        "ok": true
+      },
+      {
+        "file": "av1/common/arm/av1_inv_txfm_neon.h",
+        "ok": true
+      },
+      {
+        "file": "av1/aom_dsp/x86/highbd_convolve_sse2.c",
+        "ok": true
+      },
+      {
+        "file": "av1/common/frame_buffers.h",
+        "ok": true
+      },
+      {
+        "file": "av1/aom_dsp/x86/highbd_convolve_avx2.c",
+        "ok": true
+      },
+      {
+        "file": "av1/aom_dsp/flow_estimation/flow_estimation.c",
+        "ok": true
+      },
+      {
+        "file": "av1/common/x86/av1_inv_txfm_ssse3.c",
+        "ok": true
+      },
+      {
+        "file": "av1/encoder/x86/cnn_avx2.c",
+        "ok": true
+      },
+      {
+        "file": "av1/aom_util/endian_inl.h",
+        "ok": true
+      },
+      {
+        "file": "av1/aom/aom.h",
+        "ok": true
+      },
+      {
+        "file": "av1/encoder/av1_fwd_txfm1d.h",
+        "ok": true
+      },
+      {
+        "file": "av1/encoder/encodeframe_utils.c",
+        "ok": true
+      },
+      {
+        "file": "av1/encoder/arm/neon/av1_error_neon.c",
+        "ok": true
+      },
+      {
+        "file": "av1/aom_dsp/intrapred.c",
+        "ok": true
+      },
+      {
+        "file": "av1/aom_ports/x86.h",
+        "ok": true
+      },
+      {
+        "file": "av1/encoder/x86/error_intrin_avx2.c",
+        "ok": true
+      },
+      {
+        "file": "av1/aom_dsp/x86/masked_variance_intrin_ssse3.c",
+        "ok": true
+      },
+      {
+        "file": "av1/encoder/x86/wedge_utils_sse2.c",
+        "ok": true
+      },
+      {
+        "file": "av1/aom_dsp/x86/obmc_sad_sse4.c",
+        "ok": true
+      }
+    ]
+  },
+  "item5_report_completeness": {
+    "Release_speed": {
+      "mean_fps": 12.258,
+      "median_fps": 12.262,
+      "mean_max_rss_mb": 7.67
+    },
+    "Debug_speed": {
+      "mean_fps": 2.837,
+      "median_fps": 2.84,
+      "mean_max_rss_mb": 7.88
+    },
+    "Release_bd": {
+      "bd_psnr_pchip": -0.605138664929919,
+      "bd_rate_pchip": 40.48789726825062,
+      "bd_psnr_poly3": -0.3305459219264406,
+      "bd_rate_poly3": 20.866827176018752
+    },
+    "Debug_bd": {
+      "bd_psnr_pchip": -0.6895140567876553,
+      "bd_rate_pchip": 41.09862605309094,
+      "bd_psnr_poly3": -0.40834097224059346,
+      "bd_rate_poly3": 21.394672589846774
+    },
+    "binary_sizes": {
+      "Release": {
+        "path": "/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/build/Release/ccAv1i",
+        "universal_or_single_bytes": 3552576,
+        "archs": [
+          "x86_64",
+          "arm64"
+        ],
+        "arm64_or_single_bytes_unstripped": 1766720,
+        "arm64_or_single_bytes_stripped": 1257744
+      },
+      "Debug": {
+        "path": "/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/build/Debug/ccAv1i",
+        "universal_or_single_bytes": 4484272,
+        "archs": [
+          "x86_64",
+          "arm64"
+        ],
+        "arm64_or_single_bytes_unstripped": 2239664,
+        "arm64_or_single_bytes_stripped": 1767776
+      },
+      "ReferenceAomenc": {
+        "path": "/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/ref_bins/aomenc",
+        "universal_or_single_bytes": 6007475,
+        "archs": [
+          "arm64"
+        ],
+        "arm64_or_single_bytes_unstripped": 6007475,
+        "arm64_or_single_bytes_stripped": 5712776
+      }
+    },
+    "bug_repro_all_12": [
+      {
+        "case": "non64_640x360",
+        "rc_str": "-11 (SIGSEGV)",
+        "bug_reproduced": true
+      },
+      {
+        "case": "non64_352x288",
+        "rc_str": "-11 (SIGSEGV)",
+        "bug_reproduced": true
+      },
+      {
+        "case": "non4_322x242",
+        "rc_str": "-11 (SIGSEGV)",
+        "bug_reproduced": true
+      },
+      {
+        "case": "omit_limit_12f_input",
+        "rc_str": "0",
+        "bug_reproduced": true
+      },
+      {
+        "case": "target_bitrate_only",
+        "rc_str": "0",
+        "bug_reproduced": true
+      },
+      {
+        "case": "cq_level_0",
+        "rc_str": "0",
+        "bug_reproduced": true
+      },
+      {
+        "case": "fps60_ignored",
+        "rc_str": "0",
+        "bug_reproduced": true
+      },
+      {
+        "case": "cq_level_100_oob",
+        "rc_str": "-11 (SIGSEGV)",
+        "bug_reproduced": true
+      },
+      {
+        "case": "missing_input_file",
+        "rc_str": "-11 (SIGSEGV)",
+        "bug_reproduced": true
+      },
+      {
+        "case": "no_positional_input",
+        "rc_str": "-11 (SIGSEGV)",
+        "bug_reproduced": true
+      },
+      {
+        "case": "width_zero_fpe",
+        "rc_str": "-8 (SIGFPE)",
+        "bug_reproduced": true
+      },
+      {
+        "case": "short_o_equals_crash",
+        "rc_str": "-11 (SIGSEGV)",
+        "bug_reproduced": true
+      }
+    ],
+    "pass": true
+  }
+}

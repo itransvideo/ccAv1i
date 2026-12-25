@@ -1,0 +1,26 @@
+# Build products and intermediates
+build/
+Build/
+build*/
+DerivedData/
+build_xcode_c/
+cmbuild
+
+# IDE and user-specific state
+xcuserdata/
+*.user
+*.xcuserstate
+.idea/
+.vscode/
+
+# macOS metadata
+.DS_Store
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Generated benchmark corpora and tags
+tests/bench/.corpus_cache/
+tags
+TAGS

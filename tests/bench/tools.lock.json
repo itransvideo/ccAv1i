@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "locked_at": "2026-12-25T11:57:30.280934+00:00",
+  "upstream_commit": "3c65175b1972da4a1992c1dae2365b48d13f9a8d",
+  "upstream_tag": "v3.6.0",
+  "build_type": "Release (-O3 -DNDEBUG via CMake Release), RTCD runtime CPU detect on",
+  "tools": {
+    "ref_aomenc": {
+      "path": "/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/ref_bins/aomenc",
+      "sha256": "eeec0009654b07797b1b6082714c2f9dd8873ccff4169e20dc8eb255722cff3e",
+      "version_info": "    av1    - AOMedia Project AV1 Encoder 3.6.0 (default)",
+      "source": "built from pristine upstream checkout external ref_upstream"
+    },
+    "ref_aomdec": {
+      "path": "/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/ref_bins/aomdec",
+      "sha256": "55eb2bc16387c535960a14f8ad5051fe5bf8a90bc3e4032c87e42f9e2db0041a",
+      "version_info": "Usage: /Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/ref_bins/aomdec <options> filename",
+      "source": "built from pristine upstream checkout external ref_upstream"
+    },
+    "dav1d": {
+      "path": "/opt/homebrew/Cellar/dav1d/1.5.1/bin/dav1d",
+      "sha256": "4f9bbbc7ef3f13d949c115aa1b78422bc0be57342fd81b4d2b12b676b701faf6",
+      "version_info": "dav1d 1.5.1",
+      "source": "Homebrew binary (independent VideoLAN decoder)"
+    },
+    "ffmpeg": {
+      "path": "/opt/homebrew/Cellar/ffmpeg/7.1.1_3/bin/ffmpeg",
+      "sha256": "d939392e66e8f2ed3faa4e4c784e652656a59c36902f05272f016862211dfb26",
+      "version_info": "ffmpeg version 7.1.1 Copyright (c) 2000-2025 the FFmpeg developers",
+      "source": "Homebrew binary (used for libaom/libdav1d wrappers, PSNR, mux/convert)"
+    }
+  },
+  "ffmpeg_decoder_availability": {
+    "libaom-av1": true,
+    "libdav1d": true,
+    "native_name_av1_listed": true,
+    "note": "On this host (Apple M1 without HW AV1 decode), ffmpeg '-c:v av1' maps to a hardware wrapper that fails even on clean aomenc streams ('Your platform doesn't support hardware accelerated AV1 decoding'). Locked software decoders for verification are: pristine ref_aomdec, dav1d CLI, and ffmpeg -c:v libdav1d / -c:v libaom-av1."
+  }
+}

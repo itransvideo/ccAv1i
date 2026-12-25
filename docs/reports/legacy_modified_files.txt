@@ -1,0 +1,65 @@
+ccAv1i legacy av1/ source divergence from upstream libaom (Stage 0)
+====================================================================
+
+Mapping between ccAv1i/av1/ and upstream source tree:
+  av1/common -> av1/common, av1/encoder -> av1/encoder; aom/aom_dsp/aom_mem/aom_ports/aom_scale/aom_util keep names.
+  Generated av1/config/ and .DS_Store are excluded.
+
+Why the numbers differ by baseline:
+1. Upstream parent commit right before author's local commits in ../aom history:
+   /tmp/ccav1_upstream_base_665 (commit 665d332a60fc6d348ebccf9891dea00be935ae37, Marco Paniconi, 2023-03-04)
+   -> modified=40, added=0, deleted=0, identical=0
+   This is the cleanest measure of ccAv1i's own edits on top of upstream. The primary diff archive
+   docs/reports/legacy_libaom_patches.diff is computed against THIS upstream parent commit.
+   (The earlier ad-hoc '34 files' figure only counted the subset of modified files that were among
+   the 75 compiled .c files; it omitted modified headers such as aom_dsp/bitwriter.h and av1/common/enums.h.)
+
+2. Official release tag v3.6.0 (locked pristine reference commit 3c65175b1972da4a1992c1dae2365b48d13f9a8d, 2023-02-03)
+   -> modified=185 (includes upstream changes made between 2023-02-03 and the ccAv1i snapshot around 2023-09, plus local edits).
+
+3. Local ../aom working tree -> modified=49 (../aom itself contains later local author commits and uncommitted/branch divergence).
+
+== Modified files vs upstream parent 665d332a6 (40) ==
+aom_dsp/bitwriter.h
+aom_dsp/bitwriter_buffer.c
+aom_dsp/entenc.c
+aom_dsp/sad.c
+aom_dsp/variance.c
+aom_scale/generic/yv12config.c
+common/alloccommon.c
+common/av1_loopfilter.c
+common/entropy.c
+common/entropymode.c
+common/entropymv.c
+common/enums.h
+common/idct.c
+common/pred_common.c
+common/quant_common.c
+common/reconinter.c
+common/reconintra.c
+common/tile_common.c
+encoder/aq_cyclicrefresh.c
+encoder/av1_quantize.c
+encoder/bitstream.c
+encoder/encode_strategy.c
+encoder/encode_strategy.h
+encoder/encodemb.c
+encoder/encodemv.c
+encoder/encoder.c
+encoder/encodetxb.c
+encoder/hybrid_fwd_txfm.c
+encoder/intra_mode_search.c
+encoder/intra_mode_search_utils.h
+encoder/mcomp.c
+encoder/motion_search_facade.c
+encoder/partition_strategy.h
+encoder/ratectrl.c
+encoder/rdopt.c
+encoder/reconinter_enc.c
+encoder/tokenize.c
+encoder/tpl_model.c
+encoder/tx_search.c
+encoder/var_based_part.c
+
+== Added files vs upstream parent 665d332a6 (0) ==
+
