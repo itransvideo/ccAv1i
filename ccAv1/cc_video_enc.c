@@ -1294,6 +1294,7 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
         } else if (arg_match(&arg, &cc_arg_bitrate, argi)) {
             global->target_bitrate = arg_parse_uint(&arg);
         } else if (arg_match(&arg, &cc_arg_cq, argi)) {
+            global->cq_level_set = 1;
             global->cq_level = arg_parse_int(&arg);
         } else if (arg_match(&arg, &cc_arg_fps, argi)) {
             const char *s = arg.val;
@@ -1354,6 +1355,7 @@ int main(int argc, const char * argv[]) {
     parse_global_config(&global, (const char ***)&argv);
 
     int ret = 1;
+    int ivf_opened = 0;
     FILE *fp_input_yuv = NULL;
     FILE *fp_output_yuv = NULL;
     FILE *outputFile = NULL;
@@ -1362,8 +1364,12 @@ int main(int argc, const char * argv[]) {
     uint8_t *dst = NULL;
     uint8_t *tile_head = NULL;
 
-    if (global.width <= 0 || global.height <= 0) {
-        fprintf(stderr, "Error: --width and --height must be positive integers.\n");
+    if (global.width <= 0 || global.height <= 0 || (global.width % 2) != 0 || (global.height % 2) != 0) {
+        fprintf(stderr, "Error: --width and --height must be positive even integers (yuv420p).\n");
+        return 1;
+    }
+    if (global.kf_interval <= 0) {
+        fprintf(stderr, "Error: --kf-interval must be a positive integer.\n");
         return 1;
     }
     if (!global.inputfile_set) {
@@ -1379,15 +1385,17 @@ int main(int argc, const char * argv[]) {
         return 1;
     }
 
-    int fix_q = global.cq_level;
-    if (fix_q < 0) {
-        if (global.target_bitrate > 0) {
-            fprintf(stderr, "Error: CBR (--target-bitrate) is not supported yet; please specify --cq-level.\n");
+    int fix_q = 32;
+    if (global.cq_level_set) {
+        if (global.cq_level < 0 || global.cq_level > 63) {
+            fprintf(stderr, "Error: --cq-level must be an integer in [0, 63].\n");
             return 1;
         }
-        fix_q = 32;
+        fix_q = global.cq_level;
+    } else if (global.target_bitrate > 0) {
+        fprintf(stderr, "Error: CBR (--target-bitrate) is not supported yet; please specify --cq-level.\n");
+        return 1;
     }
-    if (fix_q > 63) fix_q = 63;
 
     const int width = global.width;
     const int height = global.height;
@@ -1423,6 +1431,7 @@ int main(int argc, const char * argv[]) {
         }
     }
     outputFile = fopen(global.outputfile, "wb");
+    if (outputFile != NULL) ivf_opened = 1;
     if (outputFile == NULL) {
         fprintf(stderr, "Error: cannot open output file: %s\n", global.outputfile);
         goto cleanup;
@@ -1466,7 +1475,7 @@ int main(int argc, const char * argv[]) {
 
         if (fix_q != -1) {
             if (fix_q > 63) fix_q = 63;
-            enc_handle->quant_params.base_qindex = quantizer_to_qindex[fix_q];
+            enc_handle->quant_params.base_qindex = AOMMAX(1, quantizer_to_qindex[fix_q]);
             if (enc_handle->current_frame.frame_type == KEY_FRAME) {
                 enc_handle->quant_params.base_qindex = AOMMAX(1, (int)round(enc_handle->quant_params.base_qindex * 0.65));
             }
@@ -1566,6 +1575,7 @@ int main(int argc, const char * argv[]) {
 
 cleanup:
     if (outputFile) fclose(outputFile);
+    if (ret != 0 && ivf_opened) remove(global.outputfile);
     if (fp_output_yuv) fclose(fp_output_yuv);
     if (fp_input_yuv) fclose(fp_input_yuv);
     if (enc_dec_debug) { fclose(enc_dec_debug); enc_dec_debug = NULL; }

@@ -863,7 +863,7 @@ ccAv1_s *ccAv1)
 //    int p4x4=((block_x+ccAv1->pccAv1_SB->sb_x)>>2)+((block_y+ccAv1->pccAv1_SB->sb_y)>>2)*ccAv1->mi_grid_base_stride;
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
 
-    q_index = ccAv1->quant_params.base_qindex;
+    q_index = AOMMAX(1, ccAv1->quant_params.base_qindex);
     
     
     

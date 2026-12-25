@@ -158,6 +158,7 @@ struct ccAv1EncoderConfig {
     int kf_interval;
     int framelimit;
     int inputfile_set;
+    int cq_level_set;
     int debug_enabled;
     char inputfile[1024];
     char reconfile[1024];

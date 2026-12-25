@@ -565,6 +565,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"NDEBUG=1",
+				);
 				HEADER_SEARCH_PATHS = (
 					/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/,
 					/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/av1,
