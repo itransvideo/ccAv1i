@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Incremental external Xcode build for ccAv1i on develop (zero writes inside repo).
 
-Uses -scheme ccAv1i with -derivedDataPath, SYMROOT, OBJROOT, DSTROOT outside repo.
-Prints JSON with binary path; exits non-zero on build failure.
+Passes SYMROOT / OBJROOT / DSTROOT / -derivedDataPath all outside repo and enforces
+that the returned binary is fresh (mtime >= build start). On failure returns no binary
+path and exits 1, so callers can never accidentally run a stale artifact.
 """
 
 import argparse
 import json
 import subprocess
+import time
 from pathlib import Path
 
 
@@ -16,34 +18,58 @@ def main():
     ap.add_argument("--config", default="Release", choices=["Release", "Debug"])
     ap.add_argument("--repo", default=str(Path(__file__).resolve().parents[2]))
     ap.add_argument("--build-dir", default="/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/iter_build")
+    ap.add_argument("--archs", default="arm64", help="explicit ARCHS (default arm64 native)")
     args = ap.parse_args()
 
+    repo = Path(args.repo).resolve()
     bdir = Path(args.build_dir).resolve()
+    if bdir == repo or repo in bdir.parents:
+        raise SystemExit(f"build-dir must be outside repo: {bdir}")
     bdir.mkdir(parents=True, exist_ok=True)
+
+    t0 = time.time()
     cmd = [
         "xcodebuild",
-        "-project", str(Path(args.repo).resolve() / "ccAv1i.xcodeproj"),
+        "-project", str(repo / "ccAv1i.xcodeproj"),
         "-scheme", "ccAv1i",
         "-configuration", args.config,
         "-derivedDataPath", str(bdir / "dd"),
         f"SYMROOT={bdir / 'sym'}",
         f"OBJROOT={bdir / 'obj'}",
         f"DSTROOT={bdir / 'dst'}",
+        f"ARCHS={args.archs}",
         "build",
     ]
     r = subprocess.run(cmd, cwd=str(bdir), capture_output=True, text=True, timeout=600)
     out_log = bdir / "last_xcodebuild.log"
     out_log.write_text((r.stdout or "") + "\n" + (r.stderr or ""), encoding="utf-8")
-    binary = bdir / "sym" / args.config / "ccAv1i"
-    ok = r.returncode == 0 and binary.is_file()
-    res = {"ok": ok, "rc": r.returncode, "binary": str(binary) if binary.is_file() else None,
-           "log": str(out_log)}
+
+    expected = bdir / "sym" / args.config / "ccAv1i"
+    # Also check derived_data product path in case Xcode routes scheme products there
+    alt = bdir / "dd" / "Build" / "Products" / args.config / "ccAv1i"
+    chosen = None
+    for cand in (expected, alt):
+        if cand.is_file() and cand.stat().st_mtime >= t0 - 2.0:
+            chosen = cand
+            break
+
+    ok = (r.returncode == 0 and chosen is not None)
+    res = {
+        "ok": ok, "rc": r.returncode,
+        "binary": str(chosen) if chosen else None,
+        "expected_path": str(expected),
+        "mtime": chosen.stat().st_mtime if chosen else None,
+        "start_time": t0,
+        "log": str(out_log),
+    }
     print(json.dumps(res))
     if not ok:
-        tail = ((r.stdout or "") + (r.stderr or "")).splitlines()[-20:]
-        for line in tail:
+        lines = ((r.stdout or "") + "\n" + (r.stderr or "")).splitlines()
+        errs = [l for l in lines if "error:" in l]
+        for line in (errs[-15:] or lines[-15:]):
             print(line)
-    return 0 if ok else 1
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
