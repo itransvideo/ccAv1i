@@ -5,9 +5,11 @@
 //  Created by wang kai on 2022/12/21.
 //
 #include <math.h>
+#include <stdlib.h>
 #include "common/ivfenc.h"
 #include "aom_dsp/bitwriter_buffer.h"
 #include "av1/common/token_cdfs.h"
+#include "av1/common/entropy.h"
 #include "common/args.h"
 
 #include "cc_video_enc.h"
@@ -204,6 +206,7 @@ int cc_encode_frame(
         av1_init_mode_probs(ccAv1->fc);
         ccAv1->fc->nmvc = default_nmv_context;
         ccAv1->fc->ndvc = default_nmv_context;
+        av1_reset_cdf_symbol_counters(ccAv1->fc);
         ccAv1->fc->initialized = 1;
         if (ccAv1->default_frame_context != NULL)
             *ccAv1->default_frame_context = *ccAv1->fc;
@@ -270,6 +273,7 @@ int cc_encode_frame(
         cc_loop_filter_frame(ccAv1);
     }
     aom_stop_encode(ccAv1->w);
+    av1_reset_cdf_symbol_counters(ccAv1->fc);
     if (ccAv1->cur_frame != NULL) {
         ccAv1->cur_frame->frame_context = *ccAv1->fc;
         ccAv1->cur_frame->frame_context.initialized = 1;

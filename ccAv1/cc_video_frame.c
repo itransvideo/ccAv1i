@@ -189,35 +189,28 @@ RefCntBuffer *cc_get_ref_frame_buf(
 int cc_inter_frame_update_refframes(ccAv1_s *ccAv1)
 {
     int wanted_fb = ccAv1->fb_of_context_type[0];
+    (void)wanted_fb;
     if(ccAv1->current_frame.frame_type == KEY_FRAME)
     {
         ccAv1->features.primary_ref_frame=PRIMARY_REF_NONE;
         return 0;
     }
 
-#if DUMP_DATA
     int primary_ref_frame = PRIMARY_REF_NONE;
     for (int ref_frame = LAST_FRAME; ref_frame <= ALTREF_FRAME; ref_frame++) {
       if (cc_get_ref_frame_map_idx(ccAv1, ref_frame) == wanted_fb) {
         primary_ref_frame = ref_frame - LAST_FRAME;
       }
     }
-#endif
 #if DUMP_DATA
-    if(1)
-    {
-        fprintf(dumpData,"remapped_ref_idx:\n" );
-        for(int i=0;i<REF_FRAMES;i++)
-            fprintf(dumpData,"%4d,", ccAv1->remapped_ref_idx[i]);
-        fprintf(dumpData,"\n primary_ref_frame %d,wanted_fb %d\n", primary_ref_frame,wanted_fb);
-        fflush(dumpData);
-
-    }
+    fprintf(dumpData,"remapped_ref_idx:\n" );
+    for(int i=0;i<REF_FRAMES;i++)
+        fprintf(dumpData,"%4d,", ccAv1->remapped_ref_idx[i]);
+    fprintf(dumpData,"\n primary_ref_frame %d,wanted_fb %d\n", primary_ref_frame,wanted_fb);
+    fflush(dumpData);
 #endif
-    ccAv1->features.primary_ref_frame=PRIMARY_REF_NONE;
-    
+    ccAv1->features.primary_ref_frame=primary_ref_frame;
     return 0;
-
 }
 void cc_init_ref_map_pair(
   ccAv1_s *ccAv1, RefFrameMapPair ref_frame_map_pairs[REF_FRAMES]) {
