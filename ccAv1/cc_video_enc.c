@@ -1369,18 +1369,12 @@ int main(int argc, const char * argv[]) {
 #endif
 
         if(fix_q!=-1){
+            if(fix_q > 63) fix_q = 63;
             enc_handle->quant_params.base_qindex = quantizer_to_qindex[fix_q];
-            if(enc_handle->current_frame.frame_type == KEY_FRAME)
-            {
-                int active_best_quality = 1;
-                int active_worst_quality = enc_handle->quant_params.base_qindex;
-
-                cc_get_intra_q_and_bounds(enc_handle,&active_best_quality,&active_worst_quality,enc_handle->quant_params.base_qindex);
-                
-                enc_handle->quant_params.base_qindex = AOMMIN( enc_handle->quant_params.base_qindex,active_best_quality);
-                
-                enc_handle->last_boosted_qindex=enc_handle->quant_params.base_qindex;
+            if (enc_handle->current_frame.frame_type == KEY_FRAME) {
+                enc_handle->quant_params.base_qindex = AOMMAX(1, (int)round(enc_handle->quant_params.base_qindex * 0.65));
             }
+            enc_handle->last_boosted_qindex = enc_handle->quant_params.base_qindex;
         }
 
         if(enc_handle->current_frame.frame_type == KEY_FRAME)

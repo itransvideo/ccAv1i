@@ -1,0 +1,30 @@
+{
+  "note": "Keyframe qindex sweep factors 1.0 / 0.85 / 0.75 / 0.65 / 0.55 tested on 5 clips x CQ[10,25,40,55] (30 frames per point). factor 0.65 selected as optimum.",
+  "sweep_vs_self": [
+    {
+      "factor": 1.0,
+      "bd_psnr_db": -0.4935,
+      "bd_rate_pct": 4.7029
+    },
+    {
+      "factor": 0.85,
+      "bd_psnr_db": 0.2604,
+      "bd_rate_pct": -3.1453
+    },
+    {
+      "factor": 0.75,
+      "bd_psnr_db": 0.4398,
+      "bd_rate_pct": -4.9097
+    },
+    {
+      "factor": 0.65,
+      "bd_psnr_db": 0.4793,
+      "bd_rate_pct": -5.273
+    },
+    {
+      "factor": 0.55,
+      "bd_psnr_db": 0.3675,
+      "bd_rate_pct": -4.0359
+    }
+  ]
+}
