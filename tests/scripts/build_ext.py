@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Incremental external Xcode build for ccAv1i on develop (zero writes inside repo).
 
-Passes SYMROOT / OBJROOT / DSTROOT / -derivedDataPath all outside repo and enforces
-that the returned binary is fresh (mtime >= build start). On failure returns no binary
-path and exits 1, so callers can never accidentally run a stale artifact.
+Passes SYMROOT / OBJROOT / DSTROOT / -derivedDataPath all outside repo, disables
+automatic Swift package resolution (prevents offline Rosetta hangs), and enforces
+that the returned binary is fresh relative to source files. On failure returns no
+binary path and exits 1, so callers can never accidentally run a stale artifact.
 """
 
 import argparse
@@ -28,10 +29,16 @@ def main():
     bdir.mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()
-    cmd = [
-        "xcodebuild",
+    xcb = ["xcodebuild"]
+    try:
+        if subprocess.check_output(["sysctl", "-n", "hw.optional.arm64"], stderr=subprocess.DEVNULL).strip() == b"1":
+            xcb = ["arch", "-arm64", "xcodebuild"]
+    except Exception:
+        pass
+    cmd = xcb + [
         "-project", str(repo / "ccAv1i.xcodeproj"),
         "-scheme", "ccAv1i",
+        "-disableAutomaticPackageResolution",
         "-configuration", args.config,
         "-derivedDataPath", str(bdir / "dd"),
         f"SYMROOT={bdir / 'sym'}",
@@ -44,21 +51,34 @@ def main():
     out_log = bdir / "last_xcodebuild.log"
     out_log.write_text((r.stdout or "") + "\n" + (r.stderr or ""), encoding="utf-8")
 
+    src_roots = ["ccAv1", "av1", "common", "aom", "aom_dsp", "aom_mem", "aom_ports", "aom_scale", "aom_util"]
+    src_files = []
+    for d in src_roots:
+        sd = repo / d
+        if sd.is_dir():
+            src_files.extend(p for p in sd.rglob("*") if p.is_file() and p.suffix in (".c", ".h"))
+    src_files.extend(p for p in repo.glob("*.c"))
+    max_src_mtime = max((p.stat().st_mtime for p in src_files), default=0.0)
+
     expected = bdir / "sym" / args.config / "ccAv1i"
-    # Also check derived_data product path in case Xcode routes scheme products there
     alt = bdir / "dd" / "Build" / "Products" / args.config / "ccAv1i"
     chosen = None
+    chosen_mtime = None
     for cand in (expected, alt):
-        if cand.is_file() and cand.stat().st_mtime >= t0 - 2.0:
-            chosen = cand
-            break
+        if cand.is_file():
+            m = cand.stat().st_mtime
+            if m >= max_src_mtime - 2.0:
+                chosen = cand
+                chosen_mtime = m
+                break
 
     ok = (r.returncode == 0 and chosen is not None)
     res = {
         "ok": ok, "rc": r.returncode,
         "binary": str(chosen) if chosen else None,
         "expected_path": str(expected),
-        "mtime": chosen.stat().st_mtime if chosen else None,
+        "mtime": chosen_mtime,
+        "source_max_mtime": max_src_mtime,
         "start_time": t0,
         "log": str(out_log),
     }

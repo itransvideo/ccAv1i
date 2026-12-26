@@ -1152,11 +1152,25 @@ int cc_write_uncompressed_header_obu(
           wb, features->refresh_frame_context == REFRESH_FRAME_CONTEXT_DISABLED);
     }
 
-//    write_tile_info(cm, saved_wb, wb);
-//    tiles->uniform_spacing
-    aom_wb_write_bit(wb, 1);
-    aom_wb_write_bit(wb, 0);
-    aom_wb_write_bit(wb, 0);
+    {
+        const int mib_log2 = seq_params->mib_size_log2;
+        const int sb_size_log2 = mib_log2 + MI_SIZE_LOG2;
+        const int sb_cols = CEIL_POWER_OF_TWO(enc_handle->mi_width, mib_log2);
+        const int sb_rows = CEIL_POWER_OF_TWO(enc_handle->mi_height, mib_log2);
+        const int max_width_sb = 4096 >> sb_size_log2;
+        const int max_tile_area_sb = (4096 * 2304) >> (2 * sb_size_log2);
+        int min_log2_cols = 0; while ((max_width_sb << min_log2_cols) < sb_cols) min_log2_cols++;
+        int max_log2_cols = 0; while ((1 << max_log2_cols) < AOMMIN(sb_cols, MAX_TILE_COLS)) max_log2_cols++;
+        int max_log2_rows = 0; while ((1 << max_log2_rows) < AOMMIN(sb_rows, MAX_TILE_ROWS)) max_log2_rows++;
+        int min_log2 = 0; while ((max_tile_area_sb << min_log2) < (sb_cols * sb_rows)) min_log2++;
+        min_log2 = AOMMAX(min_log2, min_log2_cols);
+        const int log2_cols = min_log2_cols;
+        const int min_log2_rows = AOMMAX(min_log2 - log2_cols, 0);
+
+        aom_wb_write_bit(wb, 1); // uniform_tile_spacing_flag = 1
+        if (min_log2_cols < max_log2_cols) aom_wb_write_bit(wb, 0);
+        if (min_log2_rows < max_log2_rows) aom_wb_write_bit(wb, 0);
+    }
     
     cc_encode_quantization(quant_params, 3,
                         enc_handle->seq_params.separate_uv_delta_q, wb);
@@ -1290,8 +1304,25 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
             char *endp = NULL;
             long num = strtol(s, &endp, 10);
             long den = 1;
-            if (endp && *endp == '/') den = strtol(endp + 1, &endp, 10);
-            if (num <= 0 || den <= 0) {
+            if (endp && *endp == '/') {
+                den = strtol(endp + 1, &endp, 10);
+                if (!endp || *endp != '\0' || num <= 0 || den <= 0) {
+                    fprintf(stderr, "Invalid fps value: %s\n", s);
+                    exit(1);
+                }
+            } else if (endp && *endp == '.') {
+                double v = strtod(s, &endp);
+                if (!endp || *endp != '\0' || v <= 0.0 || v > 10000.0) {
+                    fprintf(stderr, "Invalid fps value: %s\n", s);
+                    exit(1);
+                }
+                long scaled = lround(v * 1000.0);
+                long a = scaled, c = 1000;
+                while (c != 0) { long t = a % c; a = c; c = t; }
+                long g = a > 0 ? a : 1;
+                num = scaled / g;
+                den = 1000 / g;
+            } else if (!endp || *endp != '\0' || num <= 0) {
                 fprintf(stderr, "Invalid fps value: %s\n", s);
                 exit(1);
             }
@@ -1315,6 +1346,17 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
             }
         } else if (arg_match(&arg, &cc_arg_limit, argi)) {
             global->framelimit = arg_parse_uint(&arg);
+        } else if (argi != argv_local && argi[0] && strncmp(argi[0], "-o=", 3) == 0) {
+            const char *v = argi[0] + 3;
+            snprintf(global->outputfile, sizeof(global->outputfile), "%s", v);
+            const char *slash = strrchr(v, '/');
+            if (slash != NULL) {
+                size_t dirlen = (size_t)(slash - v + 1);
+                if (dirlen < sizeof(global->temppath)) {
+                    memcpy(global->temppath, v, dirlen);
+                    global->temppath[dirlen] = '\0';
+                }
+            }
         } else {
             if (argi != argv_local && argi[0][0] != '-' && !global->inputfile_set) {
                 snprintf(global->inputfile, sizeof(global->inputfile), "%s", argi[0]);
