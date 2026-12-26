@@ -39,3 +39,24 @@ python3 tests/bench/bench.py --baseline-legacy --release-enc /nonexistent/ccAv1i
 
 - `tests/scripts/build_ext.py`：增量外部 Xcode 编译（产物在外部目录，不碰仓库内构建目录）。
 - `tests/bench/compression_eval.py`：固定 CQ 压缩性能对比评估（多解码器一致性与自产重建一致性铁律 + 相对未改前自身二进制和参考 aomenc 的 BD-PSNR/BD-RATE），基线结果缓存加速迭代。结果归档在 `docs/compression/`。
+
+## 当前编码模式与回归/码控验收工具（develop 最新）
+
+编码器当前 CLI 要点：
+
+- 位置参数为输入 YUV420p 文件，`-o`/`--output` 指定输出 IVF；宽高支持 **8 的倍数**（含非 64 对齐尺寸与单 SB 尺寸如 `64x64`、`128x64`），非 8 倍数干净报错退出。
+- `--limit` 缺省或设为 0 时编码全部输入帧；`--fps` 支持整数、小数（如 `29.97`）与分数（如 `30000/1001`）；`--kf-interval` 指定关键帧间隔。
+- 码控二选一：`--cq-level=0..63`（0 为非无损最高质量档，内部 qindex 下限为 1），或单遍 CBR `--target-bitrate=<kbps>`（不带 `--cq-level`；两者同时传入或 `--target-bitrate=0` 会在创建输出文件前干净报错退出）。CBR 采用基于实测锚点的对数速率模型前馈反演 + 累计预算反馈；建议验收窗口 ≥30 帧，前 1~2 帧为初值收敛期。
+- 默认不写自产重建文件；传 `--recon=<路径>` 时输出编码器自产重建 YUV（应与 `aomdec`/`dav1d` 解码结果逐字节一致）。
+
+推荐外部构建与验收命令（Apple Silicon 原生 arm64 构建，外部目录产物，不污染仓库）：
+
+```bash
+python3 tests/scripts/build_ext.py --config Release
+python3 tests/scripts/regression_boundaries.py --workers=1
+python3 tests/bench/cbr_eval.py --workers=2
+```
+
+- `build_ext.py`：增量外部 Xcode 编译，按源码最大 mtime 校验二进制新鲜度，禁用自动包解析并强制 `arch -arm64` 原生构建。
+- `regression_boundaries.py`：覆盖标准/非 64 对齐/单 SB 窄边界尺寸、自定义 KF 间隔、`cq-level=0`、CBR 正反例、非法尺寸/参数负例与 CLI 位置参数/缺省全帧行为。
+- `tests/bench/cbr_eval.py`：5 条 384x256 序列 × 3 档目标码率的 CBR 验收，检查双解码器帧数与自产 recon 一致性、ffmpeg 逐帧 PSNR 与码率偏差（默认门限 `|误差| ≤ 10%`），支持 `--fps`、`--kf-interval`、`--max-err-pct` 参数化复测。

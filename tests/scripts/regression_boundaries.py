@@ -151,12 +151,26 @@ def main():
             passes += 1
             print("PASS cq0 (valid non-lossless, byte-exact recon)", flush=True)
 
-        # 4. Negative parameter / CBR cases must exit 1 without leaving an IVF file
+        # 3b. CBR positive point: target-bitrate without cq-level encodes/decodes cleanly
+        dcbr = tmp_root / "cbr_pos"
+        dcbr.mkdir()
+        errs_cbr = check_valid_point(binary, tools, dcbr, src0, 384, 256, ["--target-bitrate=800", "--limit=12", "--fps=30"], 12)
+        if errs_cbr:
+            failures.append(("cbr_pos", errs_cbr))
+            print(f"FAIL cbr_pos: {errs_cbr}", flush=True)
+        else:
+            passes += 1
+            print("PASS cbr_pos (CBR 800kbps, 12 frames, byte-exact recon)", flush=True)
+
+        # 4. Negative parameter / invalid CBR cases must exit 1 without leaving an IVF file
         neg_cases = [
             ("cq_neg", ["--cq-level=-1", "--limit=3"], 384, 256, src0),
             ("cq_64", ["--cq-level=64", "--limit=3"], 384, 256, src0),
-            ("cbr_unsupported", ["--target-bitrate=500", "--limit=3"], 384, 256, src0),
+            ("cbr_zero_bitrate", ["--target-bitrate=0", "--limit=3"], 384, 256, src0),
+            ("cbr_cq_conflict", ["--target-bitrate=500", "--cq-level=35", "--limit=3"], 384, 256, src0),
             ("dim_non_mult8", ["--width=360", "--height=236", "--cq-level=35", "--limit=3"], 360, 236, src0),
+            ("limit_negative", ["--cq-level=35", "--limit=-1"], 384, 256, src0),
+            ("width_non_numeric", ["--width=abc", "--height=256", "--cq-level=35", "--limit=3"], 384, 256, src0),
         ]
         for name, opts, w, h, inp in neg_cases:
             dneg = tmp_root / name

@@ -152,6 +152,7 @@ struct ccAv1EncoderConfig {
     int width;
     int height;
     int target_bitrate;
+    int target_bitrate_set;
     int cq_level;
     int framerate;
     int fps_den;

@@ -1295,6 +1295,7 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
         } else if (arg_match(&arg, &cc_arg_height, argi)) {
             global->height = arg_parse_uint(&arg);
         } else if (arg_match(&arg, &cc_arg_bitrate, argi)) {
+            global->target_bitrate_set = 1;
             global->target_bitrate = arg_parse_uint(&arg);
         } else if (arg_match(&arg, &cc_arg_cq, argi)) {
             global->cq_level_set = 1;
@@ -1367,6 +1368,52 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
     }
     *argj = NULL;
 }
+static double cc_frame_luma_mean_dx(const uint8_t *y, int width, int height, int stride)
+{
+    double sum = 0.0;
+    long count = 0;
+    int yy, xx;
+    for (yy = 0; yy < height; yy += 2) {
+        const uint8_t *row = y + (size_t)yy * (size_t)stride;
+        for (xx = 0; xx + 1 < width; xx += 2) {
+            sum += (double)abs((int)row[xx + 1] - (int)row[xx]);
+            count++;
+        }
+    }
+    return count > 0 ? sum / (double)count : 10.0;
+}
+
+static double cc_cbr_interp_log_bpp(double bpp, const double pts[][2], int n)
+{
+    int i;
+    if (bpp <= pts[0][0]) return pts[0][1];
+    for (i = 1; i < n; ++i) {
+        if (bpp <= pts[i][0]) {
+            const double t = log(bpp / pts[i - 1][0]) / log(pts[i][0] / pts[i - 1][0]);
+            return pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1]);
+        }
+    }
+    return pts[n - 1][1];
+}
+
+static double cc_cbr_initial_inter_q(double bpp)
+{
+    static const double anchors[7][2] = {
+        {0.02, 195.0}, {0.04, 155.0}, {0.08, 125.0}, {0.15, 95.0},
+        {0.30, 65.0}, {0.60, 42.0}, {1.20, 22.0}
+    };
+    return cc_cbr_interp_log_bpp(bpp, anchors, 7);
+}
+
+static double cc_cbr_initial_kf_q(double bpp)
+{
+    static const double anchors[8][2] = {
+        {0.06, 215.0}, {0.10, 195.0}, {0.16, 175.0}, {0.25, 150.0},
+        {0.45, 115.0}, {1.00, 78.0}, {2.00, 50.0}, {4.00, 28.0}
+    };
+    return cc_cbr_interp_log_bpp(bpp, anchors, 8);
+}
+
 uint8_t getFrameType(ccAv1_s *enc_handle, int counter)
 {
     FRAME_TYPE frame_type = INTER_FRAME;
@@ -1417,15 +1464,24 @@ int main(int argc, const char * argv[]) {
     }
 
     int fix_q = 32;
+    int cbr_enabled = 0;
+    if (global.cq_level_set && global.target_bitrate_set) {
+        fprintf(stderr, "Error: --cq-level and --target-bitrate cannot be used together.\n");
+        return 1;
+    }
     if (global.cq_level_set) {
         if (global.cq_level < 0 || global.cq_level > 63) {
             fprintf(stderr, "Error: --cq-level must be an integer in [0, 63].\n");
             return 1;
         }
         fix_q = global.cq_level;
-    } else if (global.target_bitrate > 0) {
-        fprintf(stderr, "Error: CBR (--target-bitrate) is not supported yet; please specify --cq-level.\n");
-        return 1;
+    } else if (global.target_bitrate_set || global.target_bitrate > 0) {
+        if (global.target_bitrate <= 0) {
+            fprintf(stderr, "Error: --target-bitrate must be a positive integer in kbps.\n");
+            return 1;
+        }
+        cbr_enabled = 1;
+        fix_q = -1;
     }
 
     const int width = global.width;
@@ -1495,6 +1551,20 @@ int main(int argc, const char * argv[]) {
     uint8_t *tile_data_curr = tile_head;
     int frame_header_count = 0;
 
+    const double cbr_avg_frame_bits = ((double)global.target_bitrate * 1000.0) * (double)fps_den / (double)fps_num;
+    double cbr_cum_actual_bits = 0.0;
+    double cbr_qref_inter = cc_cbr_initial_inter_q(cbr_avg_frame_bits / ((double)width * (double)height));
+    double cbr_bref_inter = cbr_avg_frame_bits;
+    double cbr_qref_kf = cc_cbr_initial_kf_q((3.0 * cbr_avg_frame_bits) / ((double)width * (double)height));
+    double cbr_bref_kf = 3.0 * cbr_avg_frame_bits;
+    double cbr_slope_inter = 0.020;
+    double cbr_slope_kf = 0.011;
+    int cbr_have_inter = 0;
+    int cbr_have_kf = 0;
+    double cbr_prev_q_inter = 0.0, cbr_prev_b_inter = 0.0;
+    double cbr_prev_q_kf = 0.0, cbr_prev_b_kf = 0.0;
+    int cbr_is_key = 0;
+
     while (yuv_size == fread(ucp_yuv_frame, 1, yuv_size, fp_input_yuv)) {
         if (getFrameType(enc_handle, counter) == KEY_FRAME) {
             enc_handle->current_frame.frame_type = KEY_FRAME;
@@ -1511,6 +1581,39 @@ int main(int argc, const char * argv[]) {
                 enc_handle->quant_params.base_qindex = AOMMAX(1, (int)round(enc_handle->quant_params.base_qindex * 0.65));
             }
             enc_handle->last_boosted_qindex = enc_handle->quant_params.base_qindex;
+        }
+
+        if (cbr_enabled) {
+            cbr_is_key = (enc_handle->current_frame.frame_type == KEY_FRAME) ? 1 : 0;
+            const double rem = (double)(counter + 1) * cbr_avg_frame_bits - cbr_cum_actual_bits;
+            const double dmax = (cbr_is_key ? 8.0 : 3.5) * cbr_avg_frame_bits;
+            const double dmin = (cbr_is_key ? 0.5 : 0.3) * cbr_avg_frame_bits;
+            const double want = AOMMAX(dmin, AOMMIN(dmax, rem));
+            double q_sel;
+            const double mad_x = cc_frame_luma_mean_dx(ucp_yuv_frame, width, height, width);
+            const double detail_ratio = AOMMAX(0.05, mad_x / 10.0);
+            if (cbr_is_key) {
+                if (!cbr_have_kf) {
+                    const double f_kf = AOMMAX(0.65, AOMMIN(1.5, pow(detail_ratio, 0.22)));
+                    q_sel = cc_cbr_initial_kf_q(want / ((double)width * (double)height)) * f_kf;
+                } else {
+                    q_sel = cbr_qref_kf + log(cbr_bref_kf / want) / cbr_slope_kf;
+                    const double mj = AOMMAX(30.0, AOMMIN(90.0, 0.4 * cbr_qref_kf));
+                    q_sel = AOMMAX(cbr_qref_kf - mj, AOMMIN(cbr_qref_kf + mj, q_sel));
+                }
+            } else {
+                if (!cbr_have_inter) {
+                    const double f_i = AOMMAX(0.70, AOMMIN(1.85, pow(detail_ratio, 0.30)));
+                    q_sel = cc_cbr_initial_inter_q(want / ((double)width * (double)height)) * f_i;
+                } else {
+                    q_sel = cbr_qref_inter + log(cbr_bref_inter / want) / cbr_slope_inter;
+                    const double mj = AOMMAX(25.0, AOMMIN(80.0, 0.35 * cbr_qref_inter));
+                    q_sel = AOMMAX(cbr_qref_inter - mj, AOMMIN(cbr_qref_inter + mj, q_sel));
+                }
+            }
+            const int q_int = (int)lround(AOMMAX(4.0, AOMMIN(252.0, q_sel)));
+            enc_handle->quant_params.base_qindex = q_int;
+            enc_handle->last_boosted_qindex = q_int;
         }
 
         if (enc_handle->current_frame.frame_type == KEY_FRAME) {
@@ -1576,6 +1679,30 @@ int main(int argc, const char * argv[]) {
         fwrite(dst, 1, frame_size + 2, outputFile);
 
         cc_update_rate_correction_factors(enc_handle, frame_size);
+        if (cbr_enabled) {
+            const double actual_bits = (double)(frame_size + 2) * 8.0;
+            const double q_used = (double)enc_handle->quant_params.base_qindex;
+            cbr_cum_actual_bits += actual_bits;
+            if (cbr_is_key) {
+                if (cbr_have_kf && fabs(q_used - cbr_prev_q_kf) >= 6.0) {
+                    const double b_obs = (log(cbr_prev_b_kf) - log(actual_bits)) / (q_used - cbr_prev_q_kf);
+                    const double b_cl = AOMMAX(0.004, AOMMIN(0.05, b_obs));
+                    cbr_slope_kf = AOMMAX(0.004, AOMMIN(0.05, 0.7 * cbr_slope_kf + 0.3 * b_cl));
+                }
+                cbr_prev_q_kf = q_used; cbr_prev_b_kf = actual_bits;
+                cbr_qref_kf = q_used; cbr_bref_kf = AOMMAX(256.0, actual_bits);
+                cbr_have_kf = 1;
+            } else {
+                if (cbr_have_inter && fabs(q_used - cbr_prev_q_inter) >= 12.0) {
+                    const double b_obs = (log(cbr_prev_b_inter) - log(actual_bits)) / (q_used - cbr_prev_q_inter);
+                    const double b_cl = AOMMAX(0.005, AOMMIN(0.06, b_obs));
+                    cbr_slope_inter = AOMMAX(0.005, AOMMIN(0.06, 0.7 * cbr_slope_inter + 0.3 * b_cl));
+                }
+                cbr_prev_q_inter = q_used; cbr_prev_b_inter = actual_bits;
+                cbr_qref_inter = q_used; cbr_bref_inter = AOMMAX(256.0, actual_bits);
+                cbr_have_inter = 1;
+            }
+        }
         cc_update_buffer_level(enc_handle, frame_size);
 
         total_size = 0;
