@@ -1112,15 +1112,14 @@ static int64_t cc_inter_eval_mode_cand(
     for (int plane = 0; plane < 3; ++plane) {
         const int pixel_offset = ccAv1->pccAv1_SB->pixel_offset[plane];
         tran_low_t *coeff = ccAv1->coeff_buffer_base[sbcounter].tcoeff[plane] + pixel_offset;
-        memcpy(coeff, qcoeff[plane], sizeof(tran_low_t) * 4096);
+        memcpy(coeff, qcoeff[plane], sizeof(tran_low_t) * tx_size_wide[plane_tx_arr[plane]] * tx_size_high[plane_tx_arr[plane]]);
         ccAv1->coeff_buffer_base[sbcounter].eobs[plane][pixel_offset / 16] = eob[plane];
         ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][pixel_offset / 16] = ent[plane];
     }
 
-    uint8_t *dummy_buf = rs->dummy_buf;
     aom_writer test_w;
     memset(&test_w, 0, sizeof(test_w));
-    aom_start_encode(&test_w, dummy_buf);
+    aom_start_encode(&test_w, NULL);
     test_w.allow_update_cdf = 1;
     FRAME_CONTEXT *fc_backup = &rs->fc_backup;
     *fc_backup = *ccAv1->tile_ctx;
@@ -1133,7 +1132,10 @@ static int64_t cc_inter_eval_mode_cand(
             cc_write_coeffs_txb(ccAv1, block_y, block_x, plane, 0, plane_tx_arr[plane], plane_tx_type[plane]);
     }
 
-    const int total_bits = aom_stop_encode(&test_w);
+    uint32_t encoded_bytes = 0;
+    (void)od_ec_enc_done(&test_w.ec, &encoded_bytes);
+    const int total_bits = od_ec_enc_tell(&test_w.ec);
+    od_ec_enc_clear(&test_w.ec);
     ccAv1->w = real_w;
     *ccAv1->tile_ctx = *fc_backup;
 
@@ -1610,7 +1612,7 @@ int inter_prediction(
                     av1_inv_txfm_add(saved_dqcoeff[plane], pblock, dst_stride, &itxfm_param);
                 }
 
-                memcpy(coeff, saved_qcoeff[plane], sizeof(tran_low_t)*4096);
+                memcpy(coeff, saved_qcoeff[plane], sizeof(tran_low_t) * tx_size_wide[this_tx] * tx_size_high[this_tx]);
                 uint16_t *const eob_ptr = ccAv1->coeff_buffer_base[sbcounter].eobs[plane] + (int)(pixel_offset/16);
                 *eob_ptr = saved_eob[plane];
                 ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][(int)(pixel_offset/16)] = saved_ent[plane];

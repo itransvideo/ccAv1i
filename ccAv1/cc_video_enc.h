@@ -171,7 +171,6 @@ typedef struct {
     tran_low_t dqcoeff[3][4096];
     tran_low_t pre_qcoeff[3][4096];
     tran_low_t pre_dqcoeff[3][4096];
-    uint8_t dummy_buf[8192];
     FRAME_CONTEXT fc_backup;
 } CCRdoScratch;
 
