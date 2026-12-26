@@ -27,17 +27,11 @@ WORKSPACE = REPO.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from media_io import yuv_frame_bytes, yuv_frame_count  # noqa: E402
-from compression_eval import run_decode  # noqa: E402
+from compression_eval import run_decode, DEFAULT_REAL_CLIPS  # noqa: E402
 
 DEFAULT_ENCODER = WORKSPACE / "ref_upstream" / "iter_build" / "sym" / "Release" / "ccAv1i"
 DEFAULT_TARGETS = [300, 800, 1500]
-DEFAULT_CLIP_NAMES = [
-    ("motion_384x256_60f", "ci_motion"),
-    ("texture_384x256_40f", "ci_texture"),
-    ("smooth_384x256_60f", "ci_smooth"),
-    ("input", "input"),
-    ("BasketballPass1", "BasketballPass1"),
-]
+
 
 
 def ivf_frame_sizes(path: Path):
@@ -170,12 +164,7 @@ def main():
 
     tlock = json.loads((REPO / "tests/bench/tools.lock.json").read_text(encoding="utf-8"))["tools"]
     tools = {"ref_aomdec": tlock["ref_aomdec"]["path"], "dav1d": tlock["dav1d"]["path"], "ffmpeg": tlock["ffmpeg"]["path"]}
-    manifest = json.loads((REPO / "tests/bench/corpus_manifest.json").read_text(encoding="utf-8"))
-    by_name = {e["name"]: e for e in manifest["entries"]}
-    clips = []
-    for nm, label in DEFAULT_CLIP_NAMES:
-        e = by_name[nm]
-        clips.append({"label": label, "path": e.get("path") or str(REPO / e["relative_path"]), "width": e["width"], "height": e["height"]})
+    clips = [dict(c) for c in DEFAULT_REAL_CLIPS if Path(c["path"]).is_file()]
 
     targets = [int(x) for x in args.targets.split(",") if x.strip()]
     tasks = []

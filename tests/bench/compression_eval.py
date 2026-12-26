@@ -33,6 +33,14 @@ from media_io import compare_files, format_rc, parse_ivf, yuv_frame_bytes, yuv_f
 
 DEFAULT_CACHE_DIR = Path("/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/compression_cache")
 DEFAULT_SELF_BASELINE = Path("/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/self_baseline_bins/ccAv1i_legacy_stage0")
+STREAMS_DIR = Path("/Users/wangkai/Documents/work/streams")
+DEFAULT_REAL_CLIPS = [
+    {"label": "tacomanarrows_640", "path": str(STREAMS_DIR / "tacomanarrows_640_480_30.yuv"), "width": 640, "height": 480, "fps": 30},
+    {"label": "kirland_640", "path": str(STREAMS_DIR / "kirland_640_480_30.yuv"), "width": 640, "height": 480, "fps": 30},
+    {"label": "thaloundeskmtg_640", "path": str(STREAMS_DIR / "thaloundeskmtg_640_480_30.yuv"), "width": 640, "height": 480, "fps": 30},
+    {"label": "input", "path": str(STREAMS_DIR / "input.yuv"), "width": 384, "height": 256, "fps": 30},
+    {"label": "BasketballPass1", "path": str(STREAMS_DIR / "BasketballPass1.yuv"), "width": 384, "height": 256, "fps": 30},
+]
 
 
 def sha256_file(path: Path) -> str:
@@ -247,29 +255,12 @@ def main():
     tlock = json.loads((REPO / "tests/bench/tools.lock.json").read_text(encoding="utf-8"))
     tools = {k: v["path"] for k, v in tlock["tools"].items()}
 
-    manifest = json.loads((REPO / "tests/bench/corpus_manifest.json").read_text(encoding="utf-8"))
-    by_name = {e["name"]: e for e in manifest["entries"]}
-
-    def epath(e):
-        if e.get("relative_path"):
-            p = REPO / e["relative_path"]
-            if p.is_file():
-                return str(p)
-        return e["path"]
-
-    clips = []
-    for nm, lbl in (("motion_384x256_60f", "ci_motion"), ("texture_384x256_40f", "ci_texture"), ("smooth_384x256_60f", "ci_smooth")):
-        e = by_name[nm]
-        clips.append({"label": lbl, "path": epath(e), "width": 384, "height": 256, "fps": 30})
-    for nm in ("input", "BasketballPass1"):
-        if nm in by_name and Path(by_name[nm]["path"]).is_file():
-            e = by_name[nm]
-            clips.append({"label": nm, "path": e["path"], "width": 384, "height": 256, "fps": 30})
+    clips = [dict(c) for c in DEFAULT_REAL_CLIPS if Path(c["path"]).is_file()]
 
     frames = args.frames
     cqs = [int(x) for x in args.cq_list.split(",") if x.strip()]
 
-    # Ensure frame count available for built-in texture_384x256_40f (40 frames >= 30 OK).
+
     self_suite, self_cached = get_or_compute_suite("self", args.self_baseline, clips, frames, cqs, tools, cache_dir, args.workers, args.timeout)
     ref_suite, ref_cached = get_or_compute_suite("ref", tools["ref_aomenc"], clips, frames, cqs, tools, cache_dir, args.workers, args.timeout)
     cand_suite, _ = get_or_compute_suite("cand_" + args.label, args.encoder, clips, frames, cqs, tools, cache_dir, args.workers, args.timeout, refresh=True)
