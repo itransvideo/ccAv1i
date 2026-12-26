@@ -669,7 +669,7 @@ int intra_prediction(
 
             const int q = ccAv1->enc_quant_dequant_params.dequants.y_dequant_QTX[mbmi->current_qindex][0];
             const double mult = 3.3 + 0.0015 * (double)q;
-            const int64_t rdmult = (int64_t)((double)q * (double)q * mult);
+            const int64_t rdmult = (int64_t)(0.25 * (double)q * (double)q * mult);
 
             int64_t best_cost = INT64_MAX;
             int best_y_mode = DC_PRED, best_y_angle = 0;
