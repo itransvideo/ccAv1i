@@ -686,79 +686,111 @@ void cc_filter_horz(ccAv1_s*ccAv1,uint8_t *dst, int dst_stride, AV1_DEBLOCKING_P
       default: break;
     }
 }
-void cc_loop_filter_frame(ccAv1_s *ccAv1)
-{
-    int plane_start=0,plane_end = 3;
-    cc_loop_filter_frame_init(ccAv1, plane_start, plane_end);
-    
-    for (int plane = plane_start; plane < plane_end; ++plane)
-    {
-        int dir_idx = 0;
-        int dst_stride = ccAv1->pRecon_frame->stride[plane];
-        for (int mi_row = 0; mi_row < ccAv1->mi_height; mi_row+=(1<<(plane>0)))
-        {
-            int mi_col = 0;
-            MB_MODE_INFO *mbmi_l = NULL;
-            while(mi_col<ccAv1->mi_width)
-            {
-                int p4x4=mi_row*ccAv1->mi_grid_base_stride+mi_col;
-                MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
-                if(mbmi_l!=NULL)
-                {
-                    int level = ccAv1->lf_info.lvl[plane][0][dir_idx][mbmi->ref_frame[0]][mode_lf_lut[mbmi->mode]];
-                    AV1_DEBLOCKING_PARAMETERS params;
-                    if(plane==0){
-                        params.filter_length = vert_filter_length_luma[mbmi_l->tx_size][mbmi->tx_size];
-                    }
-                    else{
-                        params.filter_length = vert_filter_length_chroma[av1_get_max_uv_txsize(mbmi_l->bsize,1,1)][av1_get_max_uv_txsize(mbmi->bsize,1,1)];
-                    }
-                    const loop_filter_thresh *const limits = ccAv1->lf_info.lfthr + level;
-                    params.lfthr = limits;
-                    int block_y_pixel = ((mi_row<<2)>>(plane>0));
-                    int block_x_pixel = ((mi_col<<2)>>(plane>0));
-                    unsigned char *pYUV =ccAv1->pRecon_frame->frame[plane];
-                    unsigned char *pblock =pYUV+block_y_pixel*ccAv1->pRecon_frame->stride[plane]+block_x_pixel;
+static TX_SIZE cc_lf_exact_ts(ccAv1_s *ccAv1, const MB_MODE_INFO *mbmi, int mi_row, int mi_col, int plane,
+                              int ss_x, int ss_y) {
+    (void)mi_row; (void)mi_col;
+    return (plane == AOM_PLANE_Y) ? mbmi->tx_size : av1_get_max_uv_txsize(mbmi->bsize, ss_x, ss_y);
+}
 
-                    cc_filter_vert(ccAv1,pblock, dst_stride, &params);
-                }
-                mbmi_l = mbmi;
-                mi_col+=(tx_size_wide[mbmi->tx_size]>>2);
+static TX_SIZE cc_lf_exact_lpf(ccAv1_s *ccAv1, AV1_DEBLOCKING_PARAMETERS *params,
+                               ptrdiff_t mode_step, int edge_dir,
+                               uint32_t x, uint32_t y, int plane) {
+    static const int tx_dim_to_filter_length[TX_SIZES] = { 4, 8, 14, 14, 14 };
+    params->filter_length = 0;
+    const int scale_horz = (plane > 0);
+    const int scale_vert = (plane > 0);
+    const uint32_t width = (uint32_t)ccAv1->pRecon_frame->width[plane];
+    const uint32_t height = (uint32_t)ccAv1->pRecon_frame->height[plane];
+    if ((width <= x) || (height <= y)) return TX_4X4;
+
+    const int mi_row = scale_vert | ((y << scale_vert) >> MI_SIZE_LOG2);
+    const int mi_col = scale_horz | ((x << scale_horz) >> MI_SIZE_LOG2);
+    if (mi_row >= ccAv1->mi_height || mi_col >= ccAv1->mi_width) return TX_INVALID;
+    const int grid_idx = mi_row * ccAv1->mi_grid_base_stride + mi_col;
+    MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[grid_idx];
+    if (mbmi == NULL) return TX_INVALID;
+
+    const TX_SIZE ts = cc_lf_exact_ts(ccAv1, mbmi, mi_row, mi_col, plane, scale_horz, scale_vert);
+    const uint32_t coord = (VERT_EDGE == edge_dir) ? x : y;
+    const uint32_t transform_masks = (edge_dir == VERT_EDGE) ? (tx_size_wide[ts] - 1)
+                                                             : (tx_size_high[ts] - 1);
+    if (coord & transform_masks) return ts;
+
+    const uint32_t curr_level = ccAv1->lf_info.lvl[plane][0][edge_dir][mbmi->ref_frame[0]][mode_lf_lut[mbmi->mode]];
+    const int curr_skipped = mbmi->skip_txfm && is_inter_block(mbmi);
+    uint32_t level = curr_level;
+    const ptrdiff_t prev_idx = (ptrdiff_t)grid_idx - mode_step;
+    if (coord && prev_idx >= 0) {
+        MB_MODE_INFO *mi_prev = ccAv1->mi_grid_base[prev_idx];
+        if (mi_prev == NULL) return TX_INVALID;
+        const int pv_row = (VERT_EDGE == edge_dir) ? mi_row : (mi_row - (1 << scale_vert));
+        const int pv_col = (VERT_EDGE == edge_dir) ? (mi_col - (1 << scale_horz)) : mi_col;
+        const TX_SIZE pv_ts = cc_lf_exact_ts(ccAv1, mi_prev, pv_row, pv_col, plane, scale_horz, scale_vert);
+        const uint32_t pv_lvl = ccAv1->lf_info.lvl[plane][0][edge_dir][mi_prev->ref_frame[0]][mode_lf_lut[mi_prev->mode]];
+        const int pv_skip_txfm = mi_prev->skip_txfm && is_inter_block(mi_prev);
+        const BLOCK_SIZE pb = get_plane_block_size(mbmi->bsize, scale_horz, scale_vert);
+        const int prediction_masks = (edge_dir == VERT_EDGE) ? (block_size_wide[pb] - 1)
+                                                             : (block_size_high[pb] - 1);
+        const int pu_edge = !(coord & prediction_masks);
+        if ((curr_level || pv_lvl) && (!pv_skip_txfm || !curr_skipped || pu_edge)) {
+            const int dim = (VERT_EDGE == edge_dir)
+                                ? AOMMIN(tx_size_wide_unit_log2[ts], tx_size_wide_unit_log2[pv_ts])
+                                : AOMMIN(tx_size_high_unit_log2[ts], tx_size_high_unit_log2[pv_ts]);
+            if (plane) {
+                params->filter_length = (dim == 0) ? 4 : 6;
+            } else {
+                params->filter_length = tx_dim_to_filter_length[dim];
+            }
+            level = curr_level ? curr_level : pv_lvl;
+        }
+    }
+    if (params->filter_length) params->lfthr = ccAv1->lf_info.lfthr + level;
+    return ts;
+}
+
+static void cc_loop_filter_frame_exact_impl(ccAv1_s *ccAv1) {
+    cc_loop_filter_frame_init(ccAv1, 0, 3);
+    for (int plane = 0; plane < 3; ++plane) {
+        const int ss = (plane > 0);
+        const int dst_stride = ccAv1->pRecon_frame->stride[plane];
+        const int plane_mi_rows = (ccAv1->mi_height + (1 << ss) - 1) >> ss;
+        const int plane_mi_cols = (ccAv1->mi_width + (1 << ss) - 1) >> ss;
+        const ptrdiff_t mode_step_v = (ptrdiff_t)(1 << ss);
+        const ptrdiff_t mode_step_h = (ptrdiff_t)ccAv1->mi_grid_base_stride << ss;
+
+        for (uint32_t pmi_row = 0; pmi_row < (uint32_t)plane_mi_rows; ++pmi_row) {
+            const uint32_t curr_y = pmi_row * MI_SIZE;
+            for (uint32_t x = 0; x < (uint32_t)plane_mi_cols;) {
+                const uint32_t curr_x = x * MI_SIZE;
+                AV1_DEBLOCKING_PARAMETERS params;
+                memset(&params, 0, sizeof(params));
+                TX_SIZE ts = cc_lf_exact_lpf(ccAv1, &params, mode_step_v, VERT_EDGE, curr_x, curr_y, plane);
+                if (ts == TX_INVALID) { params.filter_length = 0; ts = TX_4X4; }
+                uint8_t *pblock = ccAv1->pRecon_frame->frame[plane] + curr_y * dst_stride + curr_x;
+                cc_filter_vert(ccAv1, pblock, dst_stride, &params);
+                x += tx_size_wide_unit[ts];
             }
         }
-        dir_idx = 1;
-        for (int mi_col = 0; mi_col < ccAv1->mi_width; mi_col+=(1<<(plane>0)))
-        {
-            int mi_row = 0;
-            MB_MODE_INFO *mbmi_t = NULL;
-            while(mi_row<ccAv1->mi_height)
-            {
-                int p4x4=mi_row*ccAv1->mi_grid_base_stride+mi_col;
-                MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
-                if(mbmi_t!=NULL)
-                {
-                    int level = ccAv1->lf_info.lvl[plane][0][dir_idx][mbmi->ref_frame[0]][mode_lf_lut[mbmi->mode]];
-                    AV1_DEBLOCKING_PARAMETERS params;
-                    if(plane==0){
-                        params.filter_length = horz_filter_length_luma[mbmi_t->tx_size][mbmi->tx_size];
-                    }
-                    else{
-                        params.filter_length = horz_filter_length_chroma[av1_get_max_uv_txsize(mbmi_t->bsize,1,1)][av1_get_max_uv_txsize(mbmi->bsize,1,1)];
-                    }
-                    const loop_filter_thresh *const limits = ccAv1->lf_info.lfthr + level;
-                    params.lfthr = limits;
-                    int block_y_pixel = ((mi_row<<2)>>(plane>0));
-                    int block_x_pixel = ((mi_col<<2)>>(plane>0));
-                    unsigned char *pYUV =ccAv1->pRecon_frame->frame[plane];
-                    unsigned char *pblock =pYUV+block_y_pixel*ccAv1->pRecon_frame->stride[plane]+block_x_pixel;
 
-                    cc_filter_horz(ccAv1,pblock, dst_stride, &params);
-                }
-                mbmi_t = mbmi;
-                mi_row+=(tx_size_high[mbmi->tx_size]>>2);
+        for (uint32_t pmi_col = 0; pmi_col < (uint32_t)plane_mi_cols; ++pmi_col) {
+            const uint32_t curr_x = pmi_col * MI_SIZE;
+            for (uint32_t y = 0; y < (uint32_t)plane_mi_rows;) {
+                const uint32_t curr_y = y * MI_SIZE;
+                AV1_DEBLOCKING_PARAMETERS params;
+                memset(&params, 0, sizeof(params));
+                TX_SIZE ts = cc_lf_exact_lpf(ccAv1, &params, mode_step_h, HORZ_EDGE, curr_x, curr_y, plane);
+                if (ts == TX_INVALID) { params.filter_length = 0; ts = TX_4X4; }
+                uint8_t *pblock = ccAv1->pRecon_frame->frame[plane] + curr_y * dst_stride + curr_x;
+                cc_filter_horz(ccAv1, pblock, dst_stride, &params);
+                y += tx_size_high_unit[ts];
             }
         }
     }
+}
+
+void cc_loop_filter_frame(ccAv1_s *ccAv1)
+{
+    cc_loop_filter_frame_exact_impl(ccAv1);
 }
 void cc_get_intra_q_and_bounds(const ccAv1_s *ccAv1,
                                    int *active_best, int *active_worst,

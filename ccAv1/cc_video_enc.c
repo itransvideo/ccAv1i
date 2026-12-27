@@ -1624,6 +1624,9 @@ int main(int argc, const char * argv[]) {
         }
         if (enc_handle->current_frame.frame_type == INTER_FRAME) {
             enc_handle->update_type[enc_handle->gf_frame_index] = LF_UPDATE;
+            if (!cbr_enabled && (counter % 8) == 0 && counter > 0) {
+                enc_handle->quant_params.base_qindex = AOMMAX(1, (int)round(enc_handle->quant_params.base_qindex * 0.85));
+            }
             enc_handle->frames_since_key++;
         }
         enc_handle->current_frame.frame_number = enc_handle->frame_number;
