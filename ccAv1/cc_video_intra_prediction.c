@@ -387,12 +387,12 @@ static int cc_write_intra_block_syntax(ccAv1_s *ccAv1, int block_x, int block_y,
     return 0;
 }
 
-static int64_t cc_intra_eval_rdo_candidate(
+static int64_t cc_intra_eval_rdo_candidate_ex(
     ccAv1_s *ccAv1, MACROBLOCKD *xd, int block_x, int block_y,
     int blk_x, int blk_y, int block_size, BLOCK_SIZE bsize,
     TX_SIZE luma_tx_size, TX_SIZE uv_tx_size,
     int y_mode, int y_angle, int uv_mode, int uv_angle,
-    int64_t rdmult) {
+    int64_t rdmult, int luma_tx_override) {
     const bool reduced_tx_set = ccAv1->features.reduced_tx_set_used;
     const BLOCK_SIZE sb_size = ccAv1->seq_params.sb_size;
     const int enable_edge_filter = ccAv1->seq_params.enable_intra_edge_filter;
@@ -423,7 +423,7 @@ static int64_t cc_intra_eval_rdo_candidate(
                              ((blk_y >> (plane > 0)) * ccAv1->pCur_frame->stride[plane]) +
                              (blk_x >> (plane > 0));
         TX_SIZE this_tx = plane_tx[plane];
-        TX_TYPE this_tx_type = cc_intra_plane_tx_type(mbmi, plane, this_tx, reduced_tx_set);
+        TX_TYPE this_tx_type = (plane == 0 && luma_tx_override >= 0) ? (TX_TYPE)luma_tx_override : cc_intra_plane_tx_type(mbmi, plane, this_tx, reduced_tx_set);
         plane_tx_type[plane] = this_tx_type;
         const int w = tx_size_wide[this_tx];
         const int h = tx_size_high[this_tx];
@@ -495,6 +495,8 @@ static int64_t cc_intra_eval_rdo_candidate(
         ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][pixel_offset / 16] = ent[plane];
     }
 
+    if (luma_tx_override >= 0 && eob[0] == 0) return INT64_MAX / 4;
+
     aom_writer test_w;
     memset(&test_w, 0, sizeof(test_w));
     aom_start_encode(&test_w, NULL);
@@ -519,6 +521,90 @@ static int64_t cc_intra_eval_rdo_candidate(
     *ccAv1->tile_ctx = *fc_backup;
 
     return (int64_t)total_bits * rdmult + (int64_t)dist * 128;
+}
+
+static int64_t cc_intra_eval_rdo_candidate(
+    ccAv1_s *ccAv1, MACROBLOCKD *xd, int block_x, int block_y,
+    int blk_x, int blk_y, int block_size, BLOCK_SIZE bsize,
+    TX_SIZE luma_tx_size, TX_SIZE uv_tx_size,
+    int y_mode, int y_angle, int uv_mode, int uv_angle,
+    int64_t rdmult) {
+    return cc_intra_eval_rdo_candidate_ex(ccAv1, xd, block_x, block_y, blk_x, blk_y, block_size, bsize,
+                                          luma_tx_size, uv_tx_size, y_mode, y_angle, uv_mode, uv_angle,
+                                          rdmult, -1);
+}
+
+static TX_TYPE cc_intra_select_luma_tx_type(ccAv1_s *ccAv1, MACROBLOCKD *xd, int block_x, int block_y,
+                                            int blk_x, int blk_y, int block_size, BLOCK_SIZE bsize,
+                                            TX_SIZE luma_tx_size, TX_SIZE uv_tx_size,
+                                            int y_mode, int y_angle, int uv_mode, int uv_angle,
+                                            int64_t rdmult, int64_t base_cost, TX_TYPE def_tx) {
+    if (txsize_sqr_up_map[luma_tx_size] > TX_32X32) return def_tx;
+    const bool reduced_tx_set = ccAv1->features.reduced_tx_set_used;
+    const TxSetType tx_set_type = av1_get_ext_tx_set_type(luma_tx_size, 0, reduced_tx_set);
+    const int w = tx_size_wide[luma_tx_size], h = tx_size_high[luma_tx_size];
+    uint8_t pred[64 * 64];
+    const int stride = ccAv1->pRecon_frame->stride[0];
+    uint8_t *ref = ccAv1->pRecon_frame->frame[0] + (blk_y * stride) + blk_x;
+    const uint8_t *src = ccAv1->pCur_frame->frame[0] + (blk_y * ccAv1->pCur_frame->stride[0]) + blk_x;
+    av1_predict_intra_block(xd, ccAv1->seq_params.sb_size, ccAv1->seq_params.enable_intra_edge_filter,
+                            xd->plane[0].width, xd->plane[0].height,
+                            luma_tx_size, (PREDICTION_MODE)y_mode, y_angle * ANGLE_STEP, 0, FILTER_INTRA_MODES,
+                            ref, stride, pred, w, 0, 0, AOM_PLANE_Y);
+    struct macroblock_plane qp[3];
+    MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[(blk_x >> 2) + (blk_y >> 2) * ccAv1->mi_grid_base_stride];
+    cc_set_q_index(&(ccAv1->enc_quant_dequant_params), mbmi->current_qindex, qp);
+
+    double best_pre = 1e30;
+    int chal_t = -1;
+    for (int t = 0; t < TX_TYPES; ++t) {
+        if (t == (int)def_tx || !av1_ext_tx_used[tx_set_type][t]) continue;
+        int16_t src_diff[4096];
+        av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, ccAv1->pCur_frame->stride[0], pred, w);
+        TxfmParam txfm_param = {0};
+        txfm_param.tx_type = (TX_TYPE)t;
+        txfm_param.tx_size = luma_tx_size;
+        txfm_param.lossless = 0;
+        txfm_param.tx_set_type = tx_set_type;
+        txfm_param.bd = 8;
+        txfm_param.is_hbd = 0;
+        tran_low_t tmp_coeff[4096], qcoeff[4096], dqcoeff[4096];
+        av1_fwd_txfm(src_diff, tmp_coeff, 64, &txfm_param);
+        QUANT_PARAM quant_param;
+        av1_setup_quant(luma_tx_size, 0, 1, 0, &quant_param);
+        uint16_t eob = 0;
+        quant_func_list[quant_param.xform_quant_idx](tmp_coeff, av1_get_max_eob(luma_tx_size), qp,
+                                                    qcoeff, dqcoeff, &eob, get_scan(luma_tx_size, (TX_TYPE)t), &quant_param);
+        if (eob == 0) continue;
+        uint8_t recon_tmp[64 * 64];
+        for (int r = 0; r < h; ++r) memcpy(&recon_tmp[r * w], &pred[r * w], w);
+        TxfmParam itxfm_param = {0};
+        itxfm_param.tx_type = (TX_TYPE)t;
+        itxfm_param.tx_size = luma_tx_size;
+        itxfm_param.eob = eob;
+        itxfm_param.lossless = 0;
+        itxfm_param.bd = 8;
+        itxfm_param.is_hbd = 0;
+        itxfm_param.tx_set_type = tx_set_type;
+        av1_inv_txfm_add(dqcoeff, recon_tmp, w, &itxfm_param);
+        uint64_t ssd = 0, nnz = 0;
+        for (int r = 0; r < h; ++r)
+            for (int c = 0; c < w; ++c) {
+                int d = (int)src[r * ccAv1->pCur_frame->stride[0] + c] - (int)recon_tmp[r * w + c];
+                ssd += (uint64_t)(d * d);
+            }
+        for (int k = 0; k < (int)av1_get_max_eob(luma_tx_size); ++k) if (qcoeff[k] != 0) nnz++;
+        const double pre_score = (double)ssd * 128.0 + (double)rdmult * (double)nnz * 4.0;
+        if (pre_score < best_pre) { best_pre = pre_score; chal_t = t; }
+    }
+
+    if (chal_t >= 0) {
+        int64_t cost = cc_intra_eval_rdo_candidate_ex(ccAv1, xd, block_x, block_y, blk_x, blk_y, block_size, bsize,
+                                                      luma_tx_size, uv_tx_size, y_mode, y_angle, uv_mode, uv_angle,
+                                                      rdmult, chal_t);
+        if (cost < base_cost) return (TX_TYPE)chal_t;
+    }
+    return def_tx;
 }
 
 static int cc_intra_shortlist(const CCIntraCand *cands, int n, CCIntraCand *out,
@@ -695,6 +781,10 @@ int intra_prediction(
             const UV_PREDICTION_MODE mbmi_uv_mode = (UV_PREDICTION_MODE)best_uv_mode;
             cc_intra_set_block_mi(ccAv1, blk_x, blk_y, bw, bh, bsize, tx_size,
                                   best_y_mode, best_y_angle, best_uv_mode, best_uv_angle, 1);
+            const TX_TYPE def_luma_tx = cc_intra_plane_tx_type(mbmi, 0, luma_tx_size, reduced_tx_set);
+            const TX_TYPE best_luma_tx = cc_intra_select_luma_tx_type(
+                ccAv1, &xd, block_x, block_y, blk_x, blk_y, block_size, bsize, luma_tx_size, uv_tx_size,
+                best_y_mode, best_y_angle, best_uv_mode, best_uv_angle, rdmult, best_cost, def_luma_tx);
 
             CCRdoScratch *rs_pre = (CCRdoScratch *)ccAv1->rdo_scratch;
             tran_low_t (*saved_qcoeff)[4096] = rs_pre->pre_qcoeff;
@@ -714,7 +804,7 @@ int intra_prediction(
                 dst_stride = ccAv1->pRecon_frame->stride[plane];
 
                 TX_SIZE this_tx = (plane == 0) ? luma_tx_size : uv_tx_size;
-                TX_TYPE this_tx_type = cc_intra_plane_tx_type(mbmi, plane, this_tx, reduced_tx_set);
+                TX_TYPE this_tx_type = (plane == 0) ? best_luma_tx : cc_intra_plane_tx_type(mbmi, plane, this_tx, reduced_tx_set);
                 plane_tx[plane] = this_tx;
                 plane_tx_type[plane] = this_tx_type;
 

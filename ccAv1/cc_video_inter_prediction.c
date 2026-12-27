@@ -1033,7 +1033,7 @@ static int64_t cc_inter_eval_mode_cand_ex(
         uint8_t recon_tmp[64 * 64];
 
         MB_MODE_INFO *blk_mbmi = ccAv1->mi_grid_base[(block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride];
-        TX_TYPE this_tx_type = is_inter ? (tx_type_override >= 0 ? (TX_TYPE)tx_type_override : DCT_DCT) : cc_if_intra_tx_type(blk_mbmi, plane, this_tx);
+        TX_TYPE this_tx_type = (tx_type_override >= 0 && (is_inter || plane == 0)) ? (TX_TYPE)tx_type_override : (is_inter ? DCT_DCT : cc_if_intra_tx_type(blk_mbmi, plane, this_tx));
 
         if (is_inter) {
             uint8_t *src_ref;
@@ -1140,6 +1140,8 @@ static int64_t cc_inter_eval_mode_cand_ex(
         ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][pixel_offset / 16] = ent[plane];
     }
 
+    if (tx_type_override >= 0 && eob[0] == 0) return INT64_MAX / 4;
+
     aom_writer test_w;
     memset(&test_w, 0, sizeof(test_w));
     aom_start_encode(&test_w, NULL);
@@ -1172,6 +1174,85 @@ static int64_t cc_inter_eval_mode_cand(
     int ref_mv_idx, MV mv, int64_t rdmult, int force_skip) {
     return cc_inter_eval_mode_cand_ex(ccAv1, refs, block_x, block_y, block_size, bsize, luma_tx_size, uv_tx_size,
                                       is_inter, mode, uv_mode, ref_mv_idx, mv, rdmult, force_skip, -1, -1);
+}
+
+static TX_TYPE cc_inter_intra_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *refs, int block_x, int block_y,
+                                             int block_size, BLOCK_SIZE bsize, TX_SIZE luma_tx_size, TX_SIZE uv_tx_size,
+                                             PREDICTION_MODE mode, UV_PREDICTION_MODE uv_mode, int ref_mv_idx,
+                                             int64_t rdmult, TX_TYPE def_tx) {
+    if (txsize_sqr_up_map[luma_tx_size] > TX_32X32) return def_tx;
+    const TxSetType tx_set_type = av1_get_ext_tx_set_type(luma_tx_size, 0, ccAv1->features.reduced_tx_set_used);
+    const int w = tx_size_wide[luma_tx_size], h = tx_size_high[luma_tx_size];
+    MACROBLOCKD xd;
+    cc_setup_if_xd(ccAv1, block_x, block_y, bsize, luma_tx_size, &xd);
+    uint8_t pred[64 * 64];
+    const int stride = ccAv1->pRecon_frame->stride[0];
+    uint8_t *ref = ccAv1->pRecon_frame->frame[0] + block_y * stride + block_x;
+    const uint8_t *src = ccAv1->pCur_frame->frame[0] + block_y * ccAv1->pCur_frame->stride[0] + block_x;
+    av1_predict_intra_block(&xd, ccAv1->seq_params.sb_size, ccAv1->seq_params.enable_intra_edge_filter,
+                            xd.plane[0].width, xd.plane[0].height,
+                            luma_tx_size, mode, 0, 0, FILTER_INTRA_MODES,
+                            ref, stride, pred, w, 0, 0, AOM_PLANE_Y);
+    struct macroblock_plane qp[3];
+    MB_MODE_INFO *blk_mbmi = ccAv1->mi_grid_base[(block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride];
+    cc_set_q_index(&(ccAv1->enc_quant_dequant_params), blk_mbmi->current_qindex, qp);
+
+    double best_pre = 1e30;
+    int chal_t = -1;
+    for (int t = 0; t < TX_TYPES; ++t) {
+        if (t == (int)def_tx || !av1_ext_tx_used[tx_set_type][t]) continue;
+        int16_t src_diff[4096];
+        av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, ccAv1->pCur_frame->stride[0], pred, w);
+        TxfmParam txfm_param = {0};
+        txfm_param.tx_type = (TX_TYPE)t;
+        txfm_param.tx_size = luma_tx_size;
+        txfm_param.lossless = 0;
+        txfm_param.tx_set_type = tx_set_type;
+        txfm_param.bd = 8;
+        txfm_param.is_hbd = 0;
+        tran_low_t tmp_coeff[4096], qcoeff[4096], dqcoeff[4096];
+        av1_fwd_txfm(src_diff, tmp_coeff, 64, &txfm_param);
+        QUANT_PARAM quant_param;
+        av1_setup_quant(luma_tx_size, 0, 1, 0, &quant_param);
+        uint16_t eob = 0;
+        quant_func_list[quant_param.xform_quant_idx](tmp_coeff, av1_get_max_eob(luma_tx_size), qp,
+                                                    qcoeff, dqcoeff, &eob, get_scan(luma_tx_size, (TX_TYPE)t), &quant_param);
+        if (eob == 0) continue;
+        uint8_t recon_tmp[64 * 64];
+        for (int r = 0; r < h; ++r) memcpy(&recon_tmp[r * w], &pred[r * w], w);
+        TxfmParam itxfm_param = {0};
+        itxfm_param.tx_type = (TX_TYPE)t;
+        itxfm_param.tx_size = luma_tx_size;
+        itxfm_param.eob = eob;
+        itxfm_param.lossless = 0;
+        itxfm_param.bd = 8;
+        itxfm_param.is_hbd = 0;
+        itxfm_param.tx_set_type = tx_set_type;
+        av1_inv_txfm_add(dqcoeff, recon_tmp, w, &itxfm_param);
+        uint64_t ssd = 0, nnz = 0;
+        for (int r = 0; r < h; ++r)
+            for (int c = 0; c < w; ++c) {
+                int d = (int)src[r * ccAv1->pCur_frame->stride[0] + c] - (int)recon_tmp[r * w + c];
+                ssd += (uint64_t)(d * d);
+            }
+        for (int k = 0; k < (int)av1_get_max_eob(luma_tx_size); ++k) if (qcoeff[k] != 0) nnz++;
+        const double pre_score = (double)ssd * 128.0 + (double)rdmult * (double)nnz * 4.0;
+        if (pre_score < best_pre) { best_pre = pre_score; chal_t = t; }
+    }
+
+    if (chal_t >= 0) {
+        MV zero_mv = {0, 0};
+        int64_t cost = cc_inter_eval_mode_cand_ex(ccAv1, refs, block_x, block_y, block_size,
+                                                  bsize, luma_tx_size, uv_tx_size,
+                                                  0, mode, uv_mode, ref_mv_idx, zero_mv, rdmult, 0, chal_t, -1);
+        if (cost < INT64_MAX / 8) {
+            int64_t base_cost = cc_inter_eval_mode_cand_ex(ccAv1, refs, block_x, block_y, block_size,
+                                                           bsize, luma_tx_size, uv_tx_size,
+                                                           0, mode, uv_mode, ref_mv_idx, zero_mv, rdmult, 0, -1, -1);
+            if (cost < base_cost) return (TX_TYPE)chal_t;
+        }
+    }
+    return def_tx;
 }
 
 static TX_TYPE cc_inter_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *refs, int block_x, int block_y,
@@ -1547,6 +1628,7 @@ int inter_prediction(
             uint8_t ref_mv_idx=0;
             int chosen_force_skip = 0;
             TX_TYPE chosen_tx_type = DCT_DCT;
+            TX_TYPE chosen_intra_tx = DCT_DCT;
             int chosen_filter = EIGHTTAP_REGULAR;
             CCStdMvRefs block_std_refs;
             memset(&block_std_refs, 0, sizeof(block_std_refs));
@@ -1654,6 +1736,15 @@ int inter_prediction(
             MACROBLOCKD xd_intra_pre;
             if (!is_inter)
                 cc_setup_if_xd(ccAv1, block_x+i1, block_y+j1, bsize, luma_tx_size, &xd_intra_pre);
+            if (!is_inter) {
+                const TX_SIZE uv_tx_sz = max_txsize_rect_lookup[ss_size_lookup[bsize][1][1]];
+                const int q_i = ccAv1->enc_quant_dequant_params.dequants.y_dequant_QTX[mbmi->current_qindex][0];
+                const int64_t rdmult_i = (int64_t)(0.06 * (double)q_i * (double)q_i * (3.2 + 0.0015 * (double)q_i));
+                chosen_intra_tx = cc_inter_intra_select_tx_type(ccAv1, &block_std_refs, block_x+i1, block_y+j1,
+                                                                block_size, bsize, luma_tx_size, uv_tx_sz,
+                                                                mbmi_mode, mbmi_uv_mode, ref_mv_idx, rdmult_i,
+                                                                cc_if_intra_tx_type(mbmi, 0, luma_tx_size));
+            }
 
             for (int plane = 0; plane < num_planes; ++plane)
             {
@@ -1711,7 +1802,7 @@ int inter_prediction(
                 tran_low_t tmp_coeff[4096];
                 TxfmParam txfm_param;
                 QUANT_PARAM quant_param;
-                TX_TYPE this_tx_type = is_inter ? chosen_tx_type : cc_if_intra_tx_type(mbmi, plane, this_tx);
+                TX_TYPE this_tx_type = is_inter ? chosen_tx_type : ((plane == 0) ? chosen_intra_tx : cc_if_intra_tx_type(mbmi, plane, this_tx));
                 txfm_param.tx_type = this_tx_type;
                 txfm_param.tx_size = this_tx;
                 txfm_param.lossless = 0;
