@@ -558,8 +558,8 @@ void cc_pick_filter_level(ccAv1_s *ccAv1)
         
         lf->filter_level[0] = clamp(filt_guess, min_filter_level, max_filter_level);
         lf->filter_level[1] = clamp(filt_guess, min_filter_level, max_filter_level);
-        lf->filter_level_u = clamp(filt_guess, min_filter_level, max_filter_level);
-        lf->filter_level_v = clamp(filt_guess, min_filter_level, max_filter_level);
+        lf->filter_level_u = clamp((filt_guess*75+50)/100, min_filter_level, max_filter_level);
+        lf->filter_level_v = clamp((filt_guess*75+50)/100, min_filter_level, max_filter_level);
 
     }
 }
