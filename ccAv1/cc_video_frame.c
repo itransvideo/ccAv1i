@@ -751,6 +751,9 @@ static TX_SIZE cc_lf_exact_lpf(ccAv1_s *ccAv1, AV1_DEBLOCKING_PARAMETERS *params
 static void cc_loop_filter_frame_exact_impl(ccAv1_s *ccAv1) {
     cc_loop_filter_frame_init(ccAv1, 0, 3);
     for (int plane = 0; plane < 3; ++plane) {
+        if (plane == 0 && !ccAv1->lf.filter_level[0] && !ccAv1->lf.filter_level[1]) continue;
+        if (plane == 1 && !ccAv1->lf.filter_level_u) continue;
+        if (plane == 2 && !ccAv1->lf.filter_level_v) continue;
         const int ss = (plane > 0);
         const int dst_stride = ccAv1->pRecon_frame->stride[plane];
         const int plane_mi_rows = (ccAv1->mi_height + (1 << ss) - 1) >> ss;
