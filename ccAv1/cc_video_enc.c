@@ -1583,7 +1583,24 @@ int main(int argc, const char * argv[]) {
     int cbr_is_key = 0;
 
     while (yuv_size == fread(ucp_yuv_frame, 1, yuv_size, fp_input_yuv)) {
-        if (getFrameType(enc_handle, counter) == KEY_FRAME) {
+        int cc_want_kf = (getFrameType(enc_handle, counter) == KEY_FRAME);
+        if (!cc_want_kf && counter >= 16 && enc_handle->frames_since_key >= 16) {
+            const int pw = enc_handle->width, ph = enc_handle->height;
+            const unsigned char *cur_y = ucp_yuv_frame;
+            const unsigned char *prev_y = enc_handle->pLast_frame->frame[0];
+            const int prev_st = enc_handle->pLast_frame->stride[0];
+            unsigned long sad_sum = 0;
+            int cnt_px = 0;
+            for (int yy = 0; yy < ph; yy += 4) {
+                for (int xx = 0; xx < pw; xx += 4) {
+                    sad_sum += (unsigned long)abs((int)cur_y[yy * pw + xx] - (int)prev_y[yy * prev_st + xx]);
+                    cnt_px++;
+                }
+            }
+            const double mad_in = cnt_px > 0 ? (double)sad_sum / (double)cnt_px : 0.0;
+            if (mad_in >= 45.0) cc_want_kf = 1;
+        }
+        if (cc_want_kf) {
             enc_handle->current_frame.frame_type = KEY_FRAME;
             enc_handle->this_key_frame_forced = true;
             if (counter == 0) enc_handle->this_key_frame_forced = false;
