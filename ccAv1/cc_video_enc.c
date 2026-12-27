@@ -277,9 +277,17 @@ int cc_encode_frame(
         cc_release_scaled_references(ccAv1);
     }
     cc_refresh_reference_frames(ccAv1);
-    cc_updata_ref_frame(ccAv1);
+    for (int slot = 0; slot < REF_FRAMES; ++slot) {
+        if ((ccAv1->current_frame.refresh_frame_flags >> slot) & 1) {
+            ccAv1_frame_s *dst_ref = ccAv1->ref_frame_bufs[slot];
+            for (int p = 0; p < 3; ++p) {
+                memcpy(dst_ref->pYUV[p], ccAv1->pRecon_frame->pYUV[p],
+                       ccAv1->pRecon_frame->stride[p] * (ccAv1->pRecon_frame->height[p] + 2 * ccAv1->pRecon_frame->padding[p]));
+            }
+            cc_frame_padding(dst_ref);
+        }
+    }
     cc_update_fb_of_context_type(ccAv1);
-    cc_frame_padding(ccAv1->pRef_frame);
 
     return err;
 }
@@ -577,7 +585,9 @@ void* cc_encode_init(
     pccAv1->kf_interval = 100;
     
     cc_encode_create_frame(&pccAv1->pRecon_frame,width,height,64);
-    cc_encode_create_frame(&pccAv1->pRef_frame,width,height,64);
+    for (int i = 0; i < REF_FRAMES; ++i)
+        cc_encode_create_frame(&pccAv1->ref_frame_bufs[i],width,height,64);
+    pccAv1->pRef_frame = pccAv1->ref_frame_bufs[0];
     cc_encode_create_frame(&pccAv1->pCur_frame,width,height,0);
     cc_encode_create_frame(&pccAv1->pLast_frame,width,height,0);
     
@@ -655,9 +665,16 @@ void cc_encode_free(ccAv1_s *ccAv1)
 {
     if (ccAv1 == NULL) return;
     extern void av1_free_above_context_buffers(CommonContexts *above_contexts);
-    ccAv1_frame_s *frames[4] = {ccAv1->pRecon_frame, ccAv1->pCur_frame, ccAv1->pRef_frame, ccAv1->pLast_frame};
-    for (int f = 0; f < 4; ++f) {
+    ccAv1_frame_s *frames[3] = {ccAv1->pRecon_frame, ccAv1->pCur_frame, ccAv1->pLast_frame};
+    for (int f = 0; f < 3; ++f) {
         ccAv1_frame_s *fr = frames[f];
+        if (fr) {
+            for (int p = 0; p < 3; ++p) free(fr->pYUV[p]);
+            free(fr);
+        }
+    }
+    for (int i = 0; i < REF_FRAMES; ++i) {
+        ccAv1_frame_s *fr = ccAv1->ref_frame_bufs[i];
         if (fr) {
             for (int p = 0; p < 3; ++p) free(fr->pYUV[p]);
             free(fr);
@@ -1636,6 +1653,7 @@ int main(int argc, const char * argv[]) {
 
         cc_assign_cur_frame_new_fb(enc_handle);
         cc_manage_refframes(enc_handle);
+        enc_handle->pRef_frame = enc_handle->ref_frame_bufs[enc_handle->remapped_ref_idx[LAST_FRAME - LAST_FRAME]];
         cc_inter_frame_update_refframes(enc_handle);
 
         PackBSParams pack_bs_params;

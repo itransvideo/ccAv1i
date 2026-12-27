@@ -41,6 +41,7 @@ struct _ccAv1_s{
     int SB_size;
     ccAv1_SB_s *pccAv1_SB;
     ccAv1_frame_s *pRecon_frame,*pCur_frame,*pRef_frame,*pLast_frame;
+    ccAv1_frame_s *ref_frame_bufs[REF_FRAMES];
     MB_MODE_INFO **mi_grid_base;
     int mi_grid_base_stride;
     CoeffBufferPool coeff_buffer_pool;
