@@ -1043,13 +1043,18 @@ int cc_encode_calc_sad(
 static uint64_t cc_encode_calc_ssd(int block_x, int block_y, int block_size, ccAv1_s *ccAv1)
 {
     uint64_t sum = 0;
-    uint8_t *pCur = ccAv1->pCur_frame->frame[0] + block_y * ccAv1->pCur_frame->stride[0] + block_x;
-    uint8_t *pRec = ccAv1->pRecon_frame->frame[0] + block_y * ccAv1->pRecon_frame->stride[0] + block_x;
-    for (int j = 0; j < block_size; ++j)
-        for (int i = 0; i < block_size; ++i) {
-            int d = (int)pCur[j*ccAv1->pCur_frame->stride[0]+i] - (int)pRec[j*ccAv1->pRecon_frame->stride[0]+i];
-            sum += (uint64_t)(d * d);
-        }
+    for (int plane = 0; plane < 3; ++plane) {
+        const int ss = (plane > 0);
+        const int stride = ccAv1->pRecon_frame->stride[plane];
+        const int src_stride = ccAv1->pCur_frame->stride[plane];
+        uint8_t *pCur = ccAv1->pCur_frame->frame[plane] + (block_y >> ss) * src_stride + (block_x >> ss);
+        uint8_t *pRec = ccAv1->pRecon_frame->frame[plane] + (block_y >> ss) * stride + (block_x >> ss);
+        for (int j = 0; j < (block_size >> ss); ++j)
+            for (int i = 0; i < (block_size >> ss); ++i) {
+                int d = (int)pCur[j*src_stride+i] - (int)pRec[j*stride+i];
+                sum += (uint64_t)(d * d);
+            }
+    }
     return sum;
 }
 
