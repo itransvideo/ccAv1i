@@ -334,6 +334,7 @@ int cc_manage_refframes(ccAv1_s *ccAv1)
         if(ccAv1->frame_number>4)
             ccAv1->remapped_ref_idx[6] =(ccAv1->frame_number-4)%sh;
     }
+    ccAv1->remapped_ref_idx[GOLDEN_FRAME - LAST_FRAME] = 7;
     for (int i = 0; i < REF_FRAMES; i++) ccAv1->refresh[i] = 0;
     ccAv1->refresh[last_idx_refresh] = 1;
     
@@ -345,6 +346,8 @@ int cc_manage_refframes(ccAv1_s *ccAv1)
     ccAv1->ref_frame_flags =cc_get_ref_frame_flags(ccAv1,ref_frame_buf);
 
     cc_av1_get_refresh_frame_flags(ccAv1,ref_frame_map_pairs);
+    if (ccAv1->current_frame.frame_type == INTER_FRAME && (ccAv1->frame_number % 16) == 0)
+        ccAv1->current_frame.refresh_frame_flags |= (1 << 7);
 
     return 0;
 }

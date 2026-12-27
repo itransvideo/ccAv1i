@@ -825,7 +825,11 @@ void cc_write_ref_frames(ccAv1_s *ccAv1,int block_x,int block_y,int bsize)
       const int bit3 = mbmi->ref_frame[0] != LAST_FRAME;
       WRITE_REF_BIT(bit3, single_ref_p4);
     } else{
-        
+        const int bit4 = (mbmi->ref_frame[0] == GOLDEN_FRAME);
+        const int l3c = ccAv1->neighbors_ref_counts[LAST3_FRAME];
+        const int gc = ccAv1->neighbors_ref_counts[GOLDEN_FRAME];
+        const int p5_ctx = (l3c == gc) ? 1 : ((l3c < gc) ? 0 : 2);
+        aom_write_symbol(ccAv1->w, bit4, ccAv1->tile_ctx->single_ref_cdf[p5_ctx][4], 2);
     }
 
 }
