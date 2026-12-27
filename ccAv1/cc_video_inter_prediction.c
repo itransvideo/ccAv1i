@@ -1288,8 +1288,9 @@ static TX_TYPE cc_inter_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *refs, 
     MB_MODE_INFO *blk_mbmi = ccAv1->mi_grid_base[(block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride];
     cc_set_q_index(&(ccAv1->enc_quant_dequant_params), blk_mbmi->current_qindex, qp);
 
-    double best_pre = 1e30;
-    int chal_t = -1;
+    double top_score[3];
+    int top_t[3];
+    for (int q = 0; q < 3; ++q) { top_score[q] = 1e30; top_t[q] = -1; }
     for (int t = 1; t < TX_TYPES; ++t) {
         if (!av1_ext_tx_used[tx_set_type][t]) continue;
         int16_t src_diff[4096];
@@ -1326,18 +1327,27 @@ static TX_TYPE cc_inter_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *refs, 
                 int d = (int)src[r * src_stride + c] - (int)recon_tmp[r * w + c];
                 ssd += (uint64_t)(d * d);
             }
-        for (int k = 0; k < (int)av1_get_max_eob(luma_tx_size); ++k) if (qcoeff[k] != 0) nnz++;
+        for (int q = 0; q < (int)av1_get_max_eob(luma_tx_size); ++q) if (qcoeff[q] != 0) nnz++;
         const double pre_score = (double)ssd * 128.0 + (double)rdmult * (double)nnz * 4.0;
-        if (pre_score < best_pre) { best_pre = pre_score; chal_t = t; }
+        for (int pos = 0; pos < 3; ++pos) {
+            if (pre_score < top_score[pos]) {
+                for (int sh = 2; sh > pos; --sh) { top_score[sh] = top_score[sh - 1]; top_t[sh] = top_t[sh - 1]; }
+                top_score[pos] = pre_score;
+                top_t[pos] = t;
+                break;
+            }
+        }
     }
-
-    if (chal_t >= 0) {
+    int64_t best_exact = base_cost;
+    TX_TYPE best_t = DCT_DCT;
+    for (int q = 0; q < 3; ++q) {
+        if (top_t[q] < 0) continue;
         int64_t cost = cc_inter_eval_mode_cand_ex(ccAv1, refs, block_x, block_y, block_size,
                                                   bsize, luma_tx_size, uv_tx_size,
-                                                  1, mode, uv_mode, ref_mv_idx, mv, rdmult, 0, chal_t, sel_filter);
-        if (cost < base_cost) return (TX_TYPE)chal_t;
+                                                  1, mode, uv_mode, ref_mv_idx, mv, rdmult, 0, top_t[q], sel_filter);
+        if (cost < best_exact) { best_exact = cost; best_t = (TX_TYPE)top_t[q]; }
     }
-    return DCT_DCT;
+    return best_t;
 }
 
 static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
