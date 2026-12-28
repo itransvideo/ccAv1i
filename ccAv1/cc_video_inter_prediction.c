@@ -1452,9 +1452,18 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     cc_inter_set_cells(ccAv1, block_x, block_y, bw, bh, bsize, luma_tx_size,
                        NEWMV, 0, searched_l, 1, GOLDEN_FRAME);
     cc_compute_std_mv_refs(ccAv1, block_x, block_y, bsize, GOLDEN_FRAME, &std_g);
-    CCInterModeCand g_cands[3];
+    MV searched_g = {0, 0};
+    PREDICTION_MODE g_search_mode = NEWMV;
+    int8_t g_skip_tmp = 0, g_sr_idx = 0;
+    cc_apply_std_ref_stack(ccAv1, &std_g);
+    findPredictMode(ccAv1, block_x, block_y, block_size, &searched_g,
+                    &g_search_mode, &g_skip_tmp, &g_sr_idx,
+                    cc_ref_img_for(ccAv1, GOLDEN_FRAME));
+    CCInterModeCand g_cands[4];
     int n_gc = 0;
-    g_cands[0].mode = NEARESTMV; g_cands[0].ref_mv_idx = 0; g_cands[0].mv = std_g.nearest_mv.as_mv; n_gc = 1;
+    g_cands[n_gc].mode = NEARESTMV; g_cands[n_gc].ref_mv_idx = 0; g_cands[n_gc].mv = std_g.nearest_mv.as_mv; n_gc++;
+    g_cands[n_gc].mode = NEWMV; g_cands[n_gc].ref_mv_idx = 0; g_cands[n_gc].mv = searched_g; n_gc++;
+    g_cands[n_gc].mode = NEARMV; g_cands[n_gc].ref_mv_idx = 0; g_cands[n_gc].mv = std_g.near_mv.as_mv; n_gc++;
     for (int i = 0; i < n_gc; ++i) {
         int64_t cost = cc_inter_eval_mode_cand(ccAv1, &std_g, block_x, block_y, block_size,
                                                bsize, luma_tx_size, uv_tx_size,

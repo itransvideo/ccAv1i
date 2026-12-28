@@ -1673,7 +1673,7 @@ int main(int argc, const char * argv[]) {
             const int bq = AOMMAX(1, quantizer_to_qindex[fix_q]);
             const int is_kf_q = (enc_handle->current_frame.frame_type == KEY_FRAME);
             const int qt = cc_hier_q_target(bq, is_kf_q ? 0 : (enc_handle->frame_number & 15));
-            const double qbl = 0.85;
+            const double qbl = 0.8;
             enc_handle->quant_params.base_qindex = (qbl == 1.0) ? qt : AOMMAX(1, (int)round(bq + (qt - bq) * qbl));
             enc_handle->last_boosted_qindex = enc_handle->quant_params.base_qindex;
         }
