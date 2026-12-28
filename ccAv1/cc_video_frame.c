@@ -141,7 +141,7 @@ int cc_encoder_set(ccAv1_s *ccAv1)
     ccAv1->cdef_info.cdef_strengths[1] = 2;
     ccAv1->cdef_info.cdef_uv_strengths[1] = 0;
 
-    ccAv1->features.tx_mode =TX_MODE_SELECT;
+    ccAv1->features.tx_mode =TX_MODE_LARGEST;
     
     for (int ref_frame = 0; ref_frame < REF_FRAMES; ref_frame++) {
         ccAv1->ref_frame_map[ref_frame]=NULL;

@@ -364,6 +364,7 @@ int cc_get_intra_inter_context(ccAv1_s *ccAv1,int block_x,
 }
 void cc_write_selected_tx_size(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
 {
+    if (ccAv1->features.tx_mode != TX_MODE_SELECT) return;
     (void)block_size;
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
@@ -381,6 +382,7 @@ void cc_write_selected_tx_size(ccAv1_s *ccAv1, int block_x,int block_y,int block
 }
 void cc_write_tx_size_vartx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
 {
+    if (ccAv1->features.tx_mode != TX_MODE_SELECT) return;
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
     MB_MODE_INFO * above_mi = NULL;
