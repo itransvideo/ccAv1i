@@ -555,8 +555,9 @@ static TX_TYPE cc_intra_select_luma_tx_type(ccAv1_s *ccAv1, MACROBLOCKD *xd, int
     MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[(blk_x >> 2) + (blk_y >> 2) * ccAv1->mi_grid_base_stride];
     cc_set_q_index(&(ccAv1->enc_quant_dequant_params), mbmi->current_qindex, qp);
 
-    double best_pre = 1e30;
-    int chal_t = -1;
+    double top_score[3];
+    int top_t[3];
+    for (int q = 0; q < 3; ++q) { top_score[q] = 1e30; top_t[q] = -1; }
     for (int t = 0; t < TX_TYPES; ++t) {
         if (t == (int)def_tx || !av1_ext_tx_used[tx_set_type][t]) continue;
         int16_t src_diff[4096];
@@ -595,16 +596,24 @@ static TX_TYPE cc_intra_select_luma_tx_type(ccAv1_s *ccAv1, MACROBLOCKD *xd, int
             }
         for (int k = 0; k < (int)av1_get_max_eob(luma_tx_size); ++k) if (qcoeff[k] != 0) nnz++;
         const double pre_score = (double)ssd * 128.0 + (double)rdmult * (double)nnz * 4.0;
-        if (pre_score < best_pre) { best_pre = pre_score; chal_t = t; }
+        for (int pos = 0; pos < 3; ++pos) {
+            if (pre_score < top_score[pos]) {
+                for (int sh = 2; sh > pos; --sh) { top_score[sh] = top_score[sh - 1]; top_t[sh] = top_t[sh - 1]; }
+                top_score[pos] = pre_score; top_t[pos] = t;
+                break;
+            }
+        }
     }
-
-    if (chal_t >= 0) {
+    int64_t best_exact = base_cost;
+    TX_TYPE best_t = def_tx;
+    for (int q = 0; q < 3; ++q) {
+        if (top_t[q] < 0) continue;
         int64_t cost = cc_intra_eval_rdo_candidate_ex(ccAv1, xd, block_x, block_y, blk_x, blk_y, block_size, bsize,
                                                       luma_tx_size, uv_tx_size, y_mode, y_angle, uv_mode, uv_angle,
-                                                      rdmult, chal_t);
-        if (cost < base_cost) return (TX_TYPE)chal_t;
+                                                      rdmult, top_t[q]);
+        if (cost < best_exact) { best_exact = cost; best_t = (TX_TYPE)top_t[q]; }
     }
-    return def_tx;
+    return best_t;
 }
 
 static int cc_intra_shortlist(const CCIntraCand *cands, int n, CCIntraCand *out,
