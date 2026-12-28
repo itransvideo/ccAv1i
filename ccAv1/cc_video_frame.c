@@ -303,51 +303,27 @@ int cc_manage_refframes(ccAv1_s *ccAv1)
     const RefCntBuffer *ref_frames[INTER_REFS_PER_FRAME];
     const YV12_BUFFER_CONFIG *ref_frame_buf[INTER_REFS_PER_FRAME];
 
-    RefFrameMapPair ref_frame_map_pairs[REF_FRAMES];
+    for (int i = 0; i < REF_FRAMES; i++) {
+        ccAv1->remapped_ref_idx[i] = 0;
+        ccAv1->refresh[i] = 0;
+    }
+    ccAv1->remapped_ref_idx[LAST_FRAME - LAST_FRAME] = 0;
+    ccAv1->remapped_ref_idx[GOLDEN_FRAME - LAST_FRAME] = 1;
 
-    cc_init_ref_map_pair(ccAv1, ref_frame_map_pairs);
-    const int order_offset = ccAv1->arf_src_offset[ccAv1->gf_frame_index];
-    const int cur_frame_disp = ccAv1->frame_number + order_offset;
-
-    
-    if(ccAv1->frame_parallel_level[ccAv1->gf_frame_index] == 0) {
-        av1_get_ref_frames(ref_frame_map_pairs, cur_frame_disp,ccAv1->remapped_ref_idx);
-    }
-    int sh = 6,last_idx=0,last_idx_refresh=0;
-    if(ccAv1->current_frame.frame_type == KEY_FRAME)
-    {
-        ccAv1->remapped_ref_idx[0]=0;
-        ccAv1->remapped_ref_idx[1]=0;
-        ccAv1->remapped_ref_idx[2]=7;
-        ccAv1->remapped_ref_idx[3]=6;
-        ccAv1->remapped_ref_idx[4]=7;
-        ccAv1->remapped_ref_idx[5]=7;
-        ccAv1->remapped_ref_idx[6]=0;
-        ccAv1->remapped_ref_idx[7]=7;
-    }
-    else{
-        if (ccAv1->frame_number > 1)
-          last_idx = ((ccAv1->frame_number - 1) % sh);
-        last_idx_refresh = (ccAv1->frame_number % sh);
-        ccAv1->remapped_ref_idx[0] = last_idx;
-        ccAv1->remapped_ref_idx[1] = last_idx_refresh;
-        if(ccAv1->frame_number>4)
-            ccAv1->remapped_ref_idx[6] =(ccAv1->frame_number-4)%sh;
-    }
-    ccAv1->remapped_ref_idx[GOLDEN_FRAME - LAST_FRAME] = 7;
-    for (int i = 0; i < REF_FRAMES; i++) ccAv1->refresh[i] = 0;
-    ccAv1->refresh[last_idx_refresh] = 1;
-    
     for (int i = 0; i < INTER_REFS_PER_FRAME; ++i) {
       ref_frames[i] = cc_get_ref_frame_buf(ccAv1, ref_frame_priority_order[i]);
       ref_frame_buf[i] = ref_frames[i] != NULL ? &ref_frames[i]->buf : NULL;
     }
-    
-    ccAv1->ref_frame_flags =cc_get_ref_frame_flags(ccAv1,ref_frame_buf);
+    ccAv1->ref_frame_flags = cc_get_ref_frame_flags(ccAv1, ref_frame_buf);
 
-    cc_av1_get_refresh_frame_flags(ccAv1,ref_frame_map_pairs);
-    if (ccAv1->current_frame.frame_type == INTER_FRAME && (ccAv1->frame_number % 16) == 0)
-        ccAv1->current_frame.refresh_frame_flags |= (1 << 7);
+    if (ccAv1->current_frame.frame_type == KEY_FRAME) {
+        ccAv1->current_frame.refresh_frame_flags = SELECT_ALL_BUF_SLOTS;
+    } else {
+        int rmask = (1 << 0);
+        if (ccAv1->frame_number > 0 && (ccAv1->frame_number % 16) == 0)
+            rmask |= (1 << 1);
+        ccAv1->current_frame.refresh_frame_flags = rmask;
+    }
 
     return 0;
 }

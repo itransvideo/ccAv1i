@@ -42,6 +42,27 @@ extern const nmv_context default_nmv_context;
 extern void update_sharpness(loop_filter_info_n *lfi, int sharpness_lvl);
 extern void set_default_lf_deltas(struct loopfilter *lf);
 extern int quantizer_to_qindex[];
+extern int16_t av1_dc_quant_QTX(int qindex, int delta, aom_bit_depth_t bit_depth);
+
+static int cc_hier_l0_qindex(int base_q) {
+    const double ratio = 0.2 + (1.0 - (double)base_q / 255.0) * 0.2;
+    const double target = (double)av1_dc_quant_QTX(base_q, 0, AOM_BITS_8) * ratio;
+    for (int q = base_q; q > 0; --q) {
+        if ((double)av1_dc_quant_QTX(q, 0, AOM_BITS_8) <= target) return q;
+    }
+    return 1;
+}
+
+static int cc_hier_q_target(int base_q, int pos16) {
+    const int m = pos16 & 15;
+    const int q0 = cc_hier_l0_qindex(base_q);
+    if (m == 0) return q0;
+    if (m % 2) return base_q;
+    int h = (m == 8) ? 2 : ((m == 4 || m == 12) ? 3 : 4);
+    int aq = q0;
+    while (h > 1) { aq = (aq + base_q + 1) / 2; --h; }
+    return AOMMAX(1, aq);
+}
 
 static int cc_default_encoding_stage = 1;
 int *pEncoding_stage = &cc_default_encoding_stage;
@@ -1611,9 +1632,7 @@ int main(int argc, const char * argv[]) {
         if (fix_q != -1) {
             if (fix_q > 63) fix_q = 63;
             enc_handle->quant_params.base_qindex = AOMMAX(1, quantizer_to_qindex[fix_q]);
-            if (enc_handle->current_frame.frame_type == KEY_FRAME) {
-                enc_handle->quant_params.base_qindex = AOMMAX(1, (int)round(enc_handle->quant_params.base_qindex * 0.65));
-            }
+
             enc_handle->last_boosted_qindex = enc_handle->quant_params.base_qindex;
         }
 
@@ -1650,6 +1669,15 @@ int main(int argc, const char * argv[]) {
             enc_handle->last_boosted_qindex = q_int;
         }
 
+        if (!cbr_enabled && fix_q != -1) {
+            const int bq = AOMMAX(1, quantizer_to_qindex[fix_q]);
+            const int is_kf_q = (enc_handle->current_frame.frame_type == KEY_FRAME);
+            const int qt = cc_hier_q_target(bq, is_kf_q ? 0 : (enc_handle->frame_number & 15));
+            const double qbl = 0.7;
+            enc_handle->quant_params.base_qindex = (qbl == 1.0) ? qt : AOMMAX(1, (int)round(bq + (qt - bq) * qbl));
+            enc_handle->last_boosted_qindex = enc_handle->quant_params.base_qindex;
+        }
+
         if (enc_handle->current_frame.frame_type == KEY_FRAME) {
             cc_write_sequence_header(enc_handle, dst, &sequenceHeadLength);
             enc_handle->update_type[enc_handle->gf_frame_index] = KF_UPDATE;
@@ -1658,9 +1686,7 @@ int main(int argc, const char * argv[]) {
         }
         if (enc_handle->current_frame.frame_type == INTER_FRAME) {
             enc_handle->update_type[enc_handle->gf_frame_index] = LF_UPDATE;
-            if (!cbr_enabled && (counter % 8) == 0 && counter > 0) {
-                enc_handle->quant_params.base_qindex = AOMMAX(1, (int)round(enc_handle->quant_params.base_qindex * 0.85));
-            }
+
             enc_handle->frames_since_key++;
         }
         enc_handle->current_frame.frame_number = enc_handle->frame_number;
