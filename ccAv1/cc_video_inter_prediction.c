@@ -1268,8 +1268,9 @@ static TX_TYPE cc_inter_intra_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *
 static TX_TYPE cc_inter_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *refs, int block_x, int block_y,
                                        int block_size, BLOCK_SIZE bsize, TX_SIZE luma_tx_size, TX_SIZE uv_tx_size,
                                        PREDICTION_MODE mode, UV_PREDICTION_MODE uv_mode, int ref_mv_idx, MV mv,
-                                       int64_t rdmult, int64_t base_cost, int sel_filter) {
-    if (txsize_sqr_up_map[luma_tx_size] > TX_32X32) return DCT_DCT;
+                                       int64_t rdmult, int64_t base_cost, int sel_filter,
+                                       int64_t *out_exact_cost) {
+    if (txsize_sqr_up_map[luma_tx_size] > TX_32X32) { if (out_exact_cost) *out_exact_cost = base_cost; return DCT_DCT; }
     const int w = tx_size_wide[luma_tx_size], h = tx_size_high[luma_tx_size];
     const int src_stride = ccAv1->pCur_frame->stride[0];
     const uint8_t *src = ccAv1->pCur_frame->frame[0] + block_y * src_stride + block_x;
@@ -1358,6 +1359,7 @@ static TX_TYPE cc_inter_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *refs, 
                                                   1, mode, uv_mode, ref_mv_idx, mv, rdmult, 0, top_t[q], sel_filter);
         if (cost < best_exact) { best_exact = cost; best_t = (TX_TYPE)top_t[q]; }
     }
+    if (out_exact_cost) *out_exact_cost = best_exact;
     return best_t;
 }
 
@@ -1405,6 +1407,12 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     const int q = ccAv1->enc_quant_dequant_params.dequants.y_dequant_QTX[ccAv1->mi_grid_base[p4x4]->current_qindex][0];
     const int64_t rdmult = (int64_t)(0.06 * (double)q * (double)q * (3.2 + 0.0015 * (double)q));
 
+    typedef struct {
+        PREDICTION_MODE mode; int ref_mv_idx; MV mv; int64_t cost; CCStdMvRefs *refs; MV_REFERENCE_FRAME rf;
+    } JInterCand;
+    JInterCand all_inter[16];
+    int n_all_inter = 0;
+
     int64_t best_cost = INT64_MAX;
     int best_is_inter = 1;
     PREDICTION_MODE best_mode = NEWMV;
@@ -1424,6 +1432,9 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
                                                bsize, luma_tx_size, uv_tx_size,
                                                1, cands[i].mode, UV_DC_PRED, cands[i].ref_mv_idx,
                                                cands[i].mv, rdmult, 0);
+        all_inter[n_all_inter].mode = cands[i].mode; all_inter[n_all_inter].ref_mv_idx = cands[i].ref_mv_idx;
+        all_inter[n_all_inter].mv = cands[i].mv; all_inter[n_all_inter].cost = cost;
+        all_inter[n_all_inter].refs = &std_l; all_inter[n_all_inter].rf = LAST_FRAME; n_all_inter++;
         if (cost < best_inter_cost) {
             best_inter_cost = cost; best_inter_mode = cands[i].mode;
             best_inter_ref_idx = cands[i].ref_mv_idx; best_inter_mv = cands[i].mv;
@@ -1449,6 +1460,9 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
                                                bsize, luma_tx_size, uv_tx_size,
                                                1, g_cands[i].mode, UV_DC_PRED, g_cands[i].ref_mv_idx,
                                                g_cands[i].mv, rdmult, 0);
+        all_inter[n_all_inter].mode = g_cands[i].mode; all_inter[n_all_inter].ref_mv_idx = g_cands[i].ref_mv_idx;
+        all_inter[n_all_inter].mv = g_cands[i].mv; all_inter[n_all_inter].cost = cost;
+        all_inter[n_all_inter].refs = &std_g; all_inter[n_all_inter].rf = GOLDEN_FRAME; n_all_inter++;
         if (cost < best_inter_cost) {
             best_inter_cost = cost; best_inter_mode = g_cands[i].mode;
             best_inter_ref_idx = g_cands[i].ref_mv_idx; best_inter_mv = g_cands[i].mv;
@@ -1458,6 +1472,72 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
             best_uv_mode = UV_DC_PRED; best_ref_idx = g_cands[i].ref_mv_idx;
             best_mv = g_cands[i].mv; best_ref_frame = GOLDEN_FRAME; best_refs = &std_g;
         }
+    }
+
+    int j_best_tx_ok = 0;
+    TX_TYPE j_best_tx = DCT_DCT;
+    int j_best_filter = EIGHTTAP_REGULAR;
+    {
+        uint8_t j_used[16] = {0};
+        int j_top_idx[3];
+        for (int k = 0; k < 3; ++k) {
+            int bi = -1;
+            for (int i = 0; i < n_all_inter; ++i)
+                if (!j_used[i] && (bi < 0 || all_inter[i].cost < all_inter[bi].cost)) bi = i;
+            j_top_idx[k] = (bi >= 0) ? bi : 0;
+            if (bi >= 0) j_used[bi] = 1;
+        }
+        int64_t j_global_cost = INT64_MAX;
+        for (int k = 0; k < 3; ++k) {
+            const int ci = j_top_idx[k];
+            if (n_all_inter == 0) continue;
+            ccAv1_frame_s *j_ref_img = cc_ref_img_for(ccAv1, all_inter[ci].rf);
+            static const InterpFilter j_flist[3] = {EIGHTTAP_REGULAR, EIGHTTAP_SMOOTH, MULTITAP_SHARP};
+            int j_sel_f = EIGHTTAP_REGULAR;
+            uint64_t j_best_f_ssd = UINT64_MAX;
+            const int j_bw_px = tx_size_wide[luma_tx_size], j_bh_px = tx_size_high[luma_tx_size];
+            const uint8_t *j_src_l = ccAv1->pCur_frame->frame[0] + block_y * ccAv1->pCur_frame->stride[0] + block_x;
+            const int j_src_st = ccAv1->pCur_frame->stride[0];
+            for (int fi = 0; fi < 3; ++fi) {
+                uint8_t pred_f[64 * 64];
+                uint8_t *src_ref;
+                int ref_st;
+                SubpelParams subpel_params;
+                InterPredParams inter_pred_params;
+                struct buf_2d pre_buf;
+                struct scale_factors sf = {16384, 16384, 1024, 1024};
+                int_interpfilters ifilters = av1_broadcast_interp_filter(j_flist[fi]);
+                pre_buf.width = j_ref_img->width[0]; pre_buf.height = j_ref_img->height[0]; pre_buf.stride = j_ref_img->stride[0];
+                pre_buf.buf = j_ref_img->frame[0]; pre_buf.buf0 = j_ref_img->frame[0];
+                av1_init_inter_params(&inter_pred_params, j_bh_px, j_bw_px, block_y, block_x, 0, 0, 8, 0, 0, &sf, &pre_buf, ifilters);
+                inter_pred_params.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+                enc_calc_subpel_params(&all_inter[ci].mv, &inter_pred_params, &src_ref, &subpel_params, &ref_st);
+                av1_make_inter_predictor(src_ref, ref_st, pred_f, j_bw_px, &inter_pred_params, &subpel_params);
+                uint64_t ssd_f = 0;
+                for (int r = 0; r < j_bh_px; ++r)
+                    for (int c = 0; c < j_bw_px; ++c) {
+                        int d = (int)j_src_l[r * j_src_st + c] - (int)pred_f[r * j_bw_px + c];
+                        ssd_f += (uint64_t)(d * d);
+                    }
+                if (ssd_f < j_best_f_ssd) { j_best_f_ssd = ssd_f; j_sel_f = (int)j_flist[fi]; }
+            }
+            int64_t c_tx = all_inter[ci].cost;
+            TX_TYPE t_tx = cc_inter_select_tx_type(ccAv1, all_inter[ci].refs, block_x, block_y, block_size,
+                                                   bsize, luma_tx_size, uv_tx_size,
+                                                   all_inter[ci].mode, UV_DC_PRED, all_inter[ci].ref_mv_idx,
+                                                   all_inter[ci].mv, rdmult, all_inter[ci].cost, j_sel_f, &c_tx);
+            if (c_tx < j_global_cost) {
+                j_global_cost = c_tx;
+                best_inter_cost = c_tx;
+                best_inter_mode = all_inter[ci].mode; best_inter_ref_idx = all_inter[ci].ref_mv_idx; best_inter_mv = all_inter[ci].mv;
+                best_cost = c_tx; best_is_inter = 1;
+                best_mode = all_inter[ci].mode; best_uv_mode = UV_DC_PRED;
+                best_ref_idx = all_inter[ci].ref_mv_idx; best_mv = all_inter[ci].mv;
+                best_ref_frame = all_inter[ci].rf; best_refs = all_inter[ci].refs;
+                j_best_tx = t_tx; j_best_filter = j_sel_f; j_best_tx_ok = 1;
+            }
+        }
+        if (j_best_tx_ok) best_cost = j_global_cost;
     }
 
     CCStdMvRefs *best_inter_refs = best_refs;
@@ -1563,8 +1643,8 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     }
 
     ccAv1_frame_s *ref_img = cc_ref_img_for(ccAv1, best_ref_frame);
-    int best_filter = EIGHTTAP_REGULAR;
-    if (best_is_inter && ccAv1->features.interp_filter == SWITCHABLE) {
+    int best_filter = j_best_filter;
+    if (!j_best_tx_ok && best_is_inter && ccAv1->features.interp_filter == SWITCHABLE) {
         static const InterpFilter flist[3] = {EIGHTTAP_REGULAR, EIGHTTAP_SMOOTH, MULTITAP_SHARP};
         uint64_t best_f_ssd = UINT64_MAX;
         const int bw_px = tx_size_wide[luma_tx_size], bh_px = tx_size_high[luma_tx_size];
@@ -1597,12 +1677,12 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
             if (ssd_f < best_f_ssd) { best_f_ssd = ssd_f; best_filter = (int)flist[fi]; }
         }
     }
-    TX_TYPE best_tx_type = DCT_DCT;
-    if (best_is_inter && !best_force_skip) {
+    TX_TYPE best_tx_type = (j_best_tx_ok && !best_force_skip) ? j_best_tx : DCT_DCT;
+    if (!j_best_tx_ok && best_is_inter && !best_force_skip) {
         best_tx_type = cc_inter_select_tx_type(ccAv1, best_refs, block_x, block_y, block_size,
                                                bsize, luma_tx_size, uv_tx_size,
                                                best_mode, best_uv_mode, best_ref_idx, best_mv,
-                                               rdmult, best_cost, best_filter);
+                                               rdmult, best_cost, best_filter, NULL);
     }
     if (!best_is_inter) {
         best_ref_frame = LAST_FRAME;
