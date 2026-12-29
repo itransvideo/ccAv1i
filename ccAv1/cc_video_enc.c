@@ -261,7 +261,12 @@ int cc_encode_frame(
 
 //    ccAv1->current_frame.refresh_frame_flags = 2;
     ccAv1->tile_ctx = ccAv1->fc;
-    
+    if (ccAv1->rdo_scratch) {
+        CCRdoScratch *rs_init = (CCRdoScratch *)ccAv1->rdo_scratch;
+        rs_init->pred_cache_wr = 0;
+        for (int i = 0; i < 128; ++i) rs_init->pred_key[i].ref_img = NULL;
+    }
+
     if (ccAv1->w == NULL) ccAv1->w = (aom_writer *)aom_calloc(1, sizeof(aom_writer));
     pEncoding_stage = &ccAv1->encoding_stage;
     aom_start_encode(ccAv1->w, output_frame_data);
@@ -721,6 +726,9 @@ void cc_encode_free(ccAv1_s *ccAv1)
     }
     free(ccAv1->std_refs_cm);
     free(ccAv1->std_refs_cur_buf);
+    if (ccAv1->rdo_scratch) {
+        free(((CCRdoScratch *)ccAv1->rdo_scratch)->ec_buf);
+    }
     aom_free(ccAv1->rdo_scratch);
     aom_free(ccAv1);
 }

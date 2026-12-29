@@ -169,11 +169,22 @@ struct ccAv1EncoderConfig {
 };
 
 typedef struct {
+    int block_x, block_y, w, h, plane;
+    const void *ref_img;
+    int mv_row, mv_col, filter;
+} CCPredCacheKey;
+
+typedef struct {
     tran_low_t qcoeff[3][4096];
     tran_low_t dqcoeff[3][4096];
     tran_low_t pre_qcoeff[3][4096];
     tran_low_t pre_dqcoeff[3][4096];
     FRAME_CONTEXT fc_backup;
+    void *ec_buf;
+    uint32_t ec_storage;
+    unsigned int pred_cache_wr;
+    CCPredCacheKey pred_key[128];
+    uint8_t pred_data[128][64 * 64];
 } CCRdoScratch;
 
 void cc_encode_free(ccAv1_s *ccAv1);

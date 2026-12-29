@@ -533,6 +533,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 3;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				GCC_WARN_UNDECLARED_SELECTOR = YES;
@@ -569,6 +570,7 @@
 					"$(inherited)",
 					"NDEBUG=1",
 				);
+				GCC_OPTIMIZATION_LEVEL = 3;
 				HEADER_SEARCH_PATHS = (
 					/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/,
 					/Users/wangkai/Documents/work/Project_ccAv1/ccAv1i/av1,

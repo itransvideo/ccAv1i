@@ -547,7 +547,7 @@ static ccAv1_frame_s *cc_ref_img_for(ccAv1_s *ccAv1, MV_REFERENCE_FRAME rf) {
 }
 
 static uint64_t cc_subpel_y_ssd(ccAv1_s *ccAv1, ccAv1_frame_s *ref_img, int block_x, int block_y,
-                                 int block_size, MV cand_mv) {
+                                 int block_size, MV cand_mv, uint64_t limit) {
     cc_clamp_mv_ref(&cand_mv, ccAv1, block_x, block_y, block_size);
     const int src_stride = ccAv1->pCur_frame->stride[0];
     const uint8_t *src_buf = ccAv1->pCur_frame->frame[0] + block_y * src_stride + block_x;
@@ -570,11 +570,13 @@ static uint64_t cc_subpel_y_ssd(ccAv1_s *ccAv1, ccAv1_frame_s *ref_img, int bloc
     enc_calc_subpel_params(&cand_mv, &inter_pred_params, &src, &subpel_params, &src_stride_ref);
     av1_make_inter_predictor(src, src_stride_ref, pred, block_size, &inter_pred_params, &subpel_params);
     uint64_t ssd = 0;
-    for (int r = 0; r < block_size; ++r)
+    for (int r = 0; r < block_size; ++r) {
         for (int c = 0; c < block_size; ++c) {
             int d = (int)src_buf[r * src_stride + c] - (int)pred[r * block_size + c];
             ssd += (uint64_t)(d * d);
         }
+        if (ssd >= limit) return ssd;
+    }
     return ssd;
 }
 
@@ -683,7 +685,7 @@ int findPredictMode(
     if(need_half_pixel)
     {
         MV best_mv = *mv;
-        uint64_t besterr = cc_subpel_y_ssd(ccAv1, ref_img, block_x, block_y, block_size, best_mv);
+        uint64_t besterr = cc_subpel_y_ssd(ccAv1, ref_img, block_x, block_y, block_size, best_mv, UINT64_MAX);
         static const MV sub_off[8] = {{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{1,-1},{-1,1},{1,1}};
         const int min_step = ccAv1->features.allow_high_precision_mv ? 1 : 2;
         for(int step=4; step>=min_step; step>>=1) {
@@ -691,7 +693,7 @@ int findPredictMode(
                 const MV center = best_mv;
                 for(int d=0; d<8; ++d) {
                     MV cand = {center.row + sub_off[d].row * step, center.col + sub_off[d].col * step};
-                    uint64_t e = cc_subpel_y_ssd(ccAv1, ref_img, block_x, block_y, block_size, cand);
+                    uint64_t e = cc_subpel_y_ssd(ccAv1, ref_img, block_x, block_y, block_size, cand, besterr);
                     if(e < besterr) {
                         besterr = e;
                         best_mv = cand;
@@ -1001,6 +1003,45 @@ static void cc_compute_std_mv_refs(ccAv1_s *ccAv1, int block_x, int block_y,
     out->mode_ctx = av1_mode_context_analyzer(out->inter_mode_ctx, mbmi->ref_frame);
 }
 
+static uint8_t *cc_get_plane_pred_cached(ccAv1_s *ccAv1, ccAv1_frame_s *ref_img, int block_x, int block_y,
+                                         int w, int h, MV mv, int sel_f, int plane) {
+    CCRdoScratch *rs = (CCRdoScratch *)ccAv1->rdo_scratch;
+    const int ss = (plane > 0) ? 1 : 0;
+    const int byp = block_y >> ss;
+    const int bxp = block_x >> ss;
+    for (unsigned int i = 0; i < 128; ++i) {
+        const CCPredCacheKey *pk = &rs->pred_key[i];
+        if (pk->ref_img == (const void *)ref_img && pk->block_x == block_x && pk->block_y == block_y &&
+            pk->w == w && pk->h == h && pk->plane == plane &&
+            pk->mv_row == mv.row && pk->mv_col == mv.col && pk->filter == sel_f) {
+            return rs->pred_data[i];
+        }
+    }
+    const unsigned int slot = rs->pred_cache_wr & 127;
+    uint8_t *dst = rs->pred_data[slot];
+    uint8_t *src_ref;
+    int ref_stride;
+    SubpelParams subpel_params;
+    InterPredParams inter_pred_params;
+    struct buf_2d pre_buf;
+    struct scale_factors sf = {16384, 16384, 1024, 1024};
+    int_interpfilters interp_filters = av1_broadcast_interp_filter((InterpFilter)sel_f);
+    pre_buf.width = ref_img->width[plane];
+    pre_buf.height = ref_img->height[plane];
+    pre_buf.stride = ref_img->stride[plane];
+    pre_buf.buf = ref_img->frame[plane];
+    pre_buf.buf0 = ref_img->frame[plane];
+    av1_init_inter_params(&inter_pred_params, h, w, byp, bxp, ss, ss, 8, 0, 0, &sf, &pre_buf, interp_filters);
+    inter_pred_params.conv_params = get_conv_params_no_round(0, plane, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+    enc_calc_subpel_params(&mv, &inter_pred_params, &src_ref, &subpel_params, &ref_stride);
+    av1_make_inter_predictor(src_ref, ref_stride, dst, w, &inter_pred_params, &subpel_params);
+    CCPredCacheKey *pk = &rs->pred_key[slot];
+    pk->block_x = block_x; pk->block_y = block_y; pk->w = w; pk->h = h; pk->plane = plane;
+    pk->ref_img = (const void *)ref_img; pk->mv_row = mv.row; pk->mv_col = mv.col; pk->filter = sel_f;
+    rs->pred_cache_wr++;
+    return dst;
+}
+
 static int64_t cc_inter_eval_mode_cand_ex(
     ccAv1_s *ccAv1, const CCStdMvRefs *refs, int block_x, int block_y, int block_size,
     BLOCK_SIZE bsize, TX_SIZE luma_tx_size, TX_SIZE uv_tx_size,
@@ -1032,6 +1073,9 @@ static int64_t cc_inter_eval_mode_cand_ex(
     TX_TYPE plane_tx_type[3] = {DCT_DCT, DCT_DCT, DCT_DCT};
     int skip = 1;
     uint64_t dist = 0;
+    MB_MODE_INFO *blk_mbmi = ccAv1->mi_grid_base[(block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride];
+    struct macroblock_plane qparams[3];
+    cc_set_q_index(&(ccAv1->enc_quant_dequant_params), blk_mbmi->current_qindex, qparams);
 
     for (int plane = 0; plane < 3; ++plane) {
         TX_SIZE this_tx = plane_tx_arr[plane];
@@ -1047,28 +1091,12 @@ static int64_t cc_inter_eval_mode_cand_ex(
 
         uint8_t pred_tmp[64 * 64];
         uint8_t recon_tmp[64 * 64];
+        const uint8_t *pred_p = pred_tmp;
 
-        MB_MODE_INFO *blk_mbmi = ccAv1->mi_grid_base[(block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride];
         TX_TYPE this_tx_type = (tx_type_override >= 0 && (is_inter || plane == 0)) ? (TX_TYPE)tx_type_override : (is_inter ? DCT_DCT : cc_if_intra_tx_type(blk_mbmi, plane, this_tx));
 
         if (is_inter) {
-            uint8_t *src_ref;
-            int ref_stride;
-            SubpelParams subpel_params;
-            InterPredParams inter_pred_params;
-            struct buf_2d pre_buf;
-            struct scale_factors sf = {16384, 16384, 1024, 1024};
-            int_interpfilters interp_filters = av1_broadcast_interp_filter((InterpFilter)sel_f);
-            pre_buf.width = ref_img->width[plane];
-            pre_buf.height = ref_img->height[plane];
-            pre_buf.stride = ref_img->stride[plane];
-            pre_buf.buf = ref_img->frame[plane];
-            pre_buf.buf0 = ref_img->frame[plane];
-            av1_init_inter_params(&inter_pred_params, h, w, byp, bxp,
-                                  ss, ss, 8, 0, 0, &sf, &pre_buf, interp_filters);
-            inter_pred_params.conv_params = get_conv_params_no_round(0, plane, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
-            enc_calc_subpel_params(&mv, &inter_pred_params, &src_ref, &subpel_params, &ref_stride);
-            av1_make_inter_predictor(src_ref, ref_stride, pred_tmp, w, &inter_pred_params, &subpel_params);
+            pred_p = cc_get_plane_pred_cached(ccAv1, ref_img, block_x, block_y, w, h, mv, sel_f, plane);
         } else {
             const PREDICTION_MODE pred_mode = (plane == 0) ? mode : get_uv_mode(uv_mode);
             av1_predict_intra_block(&xd, ccAv1->seq_params.sb_size,
@@ -1078,13 +1106,12 @@ static int64_t cc_inter_eval_mode_cand_ex(
                                     pblock, stride, pred_tmp, w, 0, 0, plane);
         }
 
-        for (int r = 0; r < h; ++r)
-            memcpy(&recon_tmp[r * w], &pred_tmp[r * w], w);
+        memcpy(recon_tmp, pred_p, (size_t)(w * h));
 
         if (force_skip) {
             for (int r = 0; r < h; ++r)
                 for (int c = 0; c < w; ++c) {
-                    int d = (int)src[r * src_stride + c] - (int)pred_tmp[r * w + c];
+                    int d = (int)src[r * src_stride + c] - (int)pred_p[r * w + c];
                     dist += (uint64_t)(d * d);
                 }
             eob[plane] = 0;
@@ -1094,7 +1121,7 @@ static int64_t cc_inter_eval_mode_cand_ex(
         }
 
         int16_t src_diff[4096];
-        av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, src_stride, pred_tmp, w);
+        av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, src_stride, pred_p, w);
 
         TxfmParam txfm_param = {0};
         txfm_param.tx_type = this_tx_type;
@@ -1108,9 +1135,7 @@ static int64_t cc_inter_eval_mode_cand_ex(
         tran_low_t tmp_coeff[4096];
         av1_fwd_txfm(src_diff, tmp_coeff, 64, &txfm_param);
 
-        struct macroblock_plane p[3];
-        cc_set_q_index(&(ccAv1->enc_quant_dequant_params), blk_mbmi->current_qindex, p);
-        quant_func_list[quant_param.xform_quant_idx](tmp_coeff, av1_get_max_eob(this_tx), p,
+        quant_func_list[quant_param.xform_quant_idx](tmp_coeff, av1_get_max_eob(this_tx), qparams,
                                                     qcoeff[plane], dqcoeff[plane], &eob[plane],
                                                     get_scan(this_tx, this_tx_type), &quant_param);
         if (eob[plane] != 0) skip = 0;
@@ -1160,7 +1185,9 @@ static int64_t cc_inter_eval_mode_cand_ex(
 
     aom_writer test_w;
     memset(&test_w, 0, sizeof(test_w));
-    aom_start_encode(&test_w, NULL);
+    test_w.ec.buf = (unsigned char *)rs->ec_buf;
+    test_w.ec.storage = rs->ec_storage;
+    od_ec_enc_reset(&test_w.ec);
     test_w.allow_update_cdf = 1;
     FRAME_CONTEXT *fc_backup = &rs->fc_backup;
     *fc_backup = *ccAv1->tile_ctx;
@@ -1176,7 +1203,8 @@ static int64_t cc_inter_eval_mode_cand_ex(
     uint32_t encoded_bytes = 0;
     (void)od_ec_enc_done(&test_w.ec, &encoded_bytes);
     const int total_bits = od_ec_enc_tell(&test_w.ec);
-    od_ec_enc_clear(&test_w.ec);
+    rs->ec_buf = test_w.ec.buf;
+    rs->ec_storage = test_w.ec.storage;
     ccAv1->w = real_w;
     *ccAv1->tile_ctx = *fc_backup;
 
@@ -1280,39 +1308,23 @@ static TX_TYPE cc_inter_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *refs, 
     const int w = tx_size_wide[luma_tx_size], h = tx_size_high[luma_tx_size];
     const int src_stride = ccAv1->pCur_frame->stride[0];
     const uint8_t *src = ccAv1->pCur_frame->frame[0] + block_y * src_stride + block_x;
-    uint8_t pred[64 * 64];
     ccAv1_frame_s *ref_img = cc_ref_img_for(ccAv1, refs->ref_frame0);
-    {
-        uint8_t *src_ref;
-        int ref_stride;
-        SubpelParams subpel_params;
-        InterPredParams inter_pred_params;
-        struct buf_2d pre_buf;
-        struct scale_factors sf = {16384, 16384, 1024, 1024};
-        int_interpfilters interp_filters = av1_broadcast_interp_filter((InterpFilter)sel_filter);
-        pre_buf.width = ref_img->width[0];
-        pre_buf.height = ref_img->height[0];
-        pre_buf.stride = ref_img->stride[0];
-        pre_buf.buf = ref_img->frame[0];
-        pre_buf.buf0 = ref_img->frame[0];
-        av1_init_inter_params(&inter_pred_params, h, w, block_y, block_x, 0, 0, 8, 0, 0, &sf, &pre_buf, interp_filters);
-        inter_pred_params.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
-        enc_calc_subpel_params(&mv, &inter_pred_params, &src_ref, &subpel_params, &ref_stride);
-        av1_make_inter_predictor(src_ref, ref_stride, pred, w, &inter_pred_params, &subpel_params);
-    }
+    const uint8_t *pred = cc_get_plane_pred_cached(ccAv1, ref_img, block_x, block_y, w, h, mv, sel_filter, 0);
 
     const TxSetType tx_set_type = av1_get_ext_tx_set_type(luma_tx_size, 1, ccAv1->features.reduced_tx_set_used);
     struct macroblock_plane qp[3];
     MB_MODE_INFO *blk_mbmi = ccAv1->mi_grid_base[(block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride];
     cc_set_q_index(&(ccAv1->enc_quant_dequant_params), blk_mbmi->current_qindex, qp);
+    QUANT_PARAM quant_param;
+    av1_setup_quant(luma_tx_size, 0, 1, 0, &quant_param);
+    int16_t src_diff[4096];
+    av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, src_stride, pred, w);
 
     double top_score[3];
     int top_t[3];
     for (int q = 0; q < 3; ++q) { top_score[q] = 1e30; top_t[q] = -1; }
     for (int t = 1; t < TX_TYPES; ++t) {
         if (!av1_ext_tx_used[tx_set_type][t]) continue;
-        int16_t src_diff[4096];
-        av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, src_stride, pred, w);
         TxfmParam txfm_param = {0};
         txfm_param.tx_type = (TX_TYPE)t;
         txfm_param.tx_size = luma_tx_size;
@@ -1322,14 +1334,12 @@ static TX_TYPE cc_inter_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *refs, 
         txfm_param.is_hbd = 0;
         tran_low_t tmp_coeff[4096], qcoeff[4096], dqcoeff[4096];
         av1_fwd_txfm(src_diff, tmp_coeff, 64, &txfm_param);
-        QUANT_PARAM quant_param;
-        av1_setup_quant(luma_tx_size, 0, 1, 0, &quant_param);
         uint16_t eob = 0;
         quant_func_list[quant_param.xform_quant_idx](tmp_coeff, av1_get_max_eob(luma_tx_size), qp,
                                                     qcoeff, dqcoeff, &eob, get_scan(luma_tx_size, (TX_TYPE)t), &quant_param);
         if (eob == 0) continue;
         uint8_t recon_tmp[64 * 64];
-        for (int r = 0; r < h; ++r) memcpy(&recon_tmp[r * w], &pred[r * w], w);
+        memcpy(recon_tmp, pred, (size_t)(w * h));
         TxfmParam itxfm_param = {0};
         itxfm_param.tx_type = (TX_TYPE)t;
         itxfm_param.tx_size = luma_tx_size;
@@ -1376,38 +1386,22 @@ static int cc_inter_tx_shortlist3(ccAv1_s *ccAv1, MV_REFERENCE_FRAME rf, int blo
     const int w = tx_size_wide[luma_tx_size], h = tx_size_high[luma_tx_size];
     const int src_stride = ccAv1->pCur_frame->stride[0];
     const uint8_t *src = ccAv1->pCur_frame->frame[0] + block_y * src_stride + block_x;
-    uint8_t pred[64 * 64];
     ccAv1_frame_s *ref_img = cc_ref_img_for(ccAv1, rf);
-    {
-        uint8_t *src_ref;
-        int ref_stride;
-        SubpelParams subpel_params;
-        InterPredParams inter_pred_params;
-        struct buf_2d pre_buf;
-        struct scale_factors sf = {16384, 16384, 1024, 1024};
-        int_interpfilters interp_filters = av1_broadcast_interp_filter((InterpFilter)sel_filter);
-        pre_buf.width = ref_img->width[0];
-        pre_buf.height = ref_img->height[0];
-        pre_buf.stride = ref_img->stride[0];
-        pre_buf.buf = ref_img->frame[0];
-        pre_buf.buf0 = ref_img->frame[0];
-        av1_init_inter_params(&inter_pred_params, h, w, block_y, block_x, 0, 0, 8, 0, 0, &sf, &pre_buf, interp_filters);
-        inter_pred_params.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
-        enc_calc_subpel_params(&mv, &inter_pred_params, &src_ref, &subpel_params, &ref_stride);
-        av1_make_inter_predictor(src_ref, ref_stride, pred, w, &inter_pred_params, &subpel_params);
-    }
+    const uint8_t *pred = cc_get_plane_pred_cached(ccAv1, ref_img, block_x, block_y, w, h, mv, sel_filter, 0);
     const TxSetType tx_set_type = av1_get_ext_tx_set_type(luma_tx_size, 1, ccAv1->features.reduced_tx_set_used);
     struct macroblock_plane qp[3];
     MB_MODE_INFO *blk_mbmi = ccAv1->mi_grid_base[(block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride];
     cc_set_q_index(&(ccAv1->enc_quant_dequant_params), blk_mbmi->current_qindex, qp);
+    QUANT_PARAM quant_param;
+    av1_setup_quant(luma_tx_size, 0, 1, 0, &quant_param);
+    int16_t src_diff[4096];
+    av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, src_stride, pred, w);
 
     double top_score[3];
     int top_t[3];
     for (int q = 0; q < 3; ++q) { top_score[q] = 1e30; top_t[q] = -1; }
     for (int t = 1; t < TX_TYPES; ++t) {
         if (!av1_ext_tx_used[tx_set_type][t]) continue;
-        int16_t src_diff[4096];
-        av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, src_stride, pred, w);
         TxfmParam txfm_param = {0};
         txfm_param.tx_type = (TX_TYPE)t;
         txfm_param.tx_size = luma_tx_size;
@@ -1417,14 +1411,12 @@ static int cc_inter_tx_shortlist3(ccAv1_s *ccAv1, MV_REFERENCE_FRAME rf, int blo
         txfm_param.is_hbd = 0;
         tran_low_t tmp_coeff[4096], qcoeff[4096], dqcoeff[4096];
         av1_fwd_txfm(src_diff, tmp_coeff, 64, &txfm_param);
-        QUANT_PARAM quant_param;
-        av1_setup_quant(luma_tx_size, 0, 1, 0, &quant_param);
         uint16_t eob = 0;
         quant_func_list[quant_param.xform_quant_idx](tmp_coeff, av1_get_max_eob(luma_tx_size), qp,
                                                     qcoeff, dqcoeff, &eob, get_scan(luma_tx_size, (TX_TYPE)t), &quant_param);
         if (eob == 0) continue;
         uint8_t recon_tmp[64 * 64];
-        for (int r = 0; r < h; ++r) memcpy(&recon_tmp[r * w], &pred[r * w], w);
+        memcpy(recon_tmp, pred, (size_t)(w * h));
         TxfmParam itxfm_param = {0};
         itxfm_param.tx_type = (TX_TYPE)t;
         itxfm_param.tx_size = luma_tx_size;
@@ -1633,20 +1625,8 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
             const uint8_t *j_src_l = ccAv1->pCur_frame->frame[0] + block_y * ccAv1->pCur_frame->stride[0] + block_x;
             const int j_src_st = ccAv1->pCur_frame->stride[0];
             for (int fi = 0; fi < 3; ++fi) {
-                uint8_t pred_f[64 * 64];
-                uint8_t *src_ref;
-                int ref_st;
-                SubpelParams subpel_params;
-                InterPredParams inter_pred_params;
-                struct buf_2d pre_buf;
-                struct scale_factors sf = {16384, 16384, 1024, 1024};
-                int_interpfilters ifilters = av1_broadcast_interp_filter(j_flist[fi]);
-                pre_buf.width = j_ref_img->width[0]; pre_buf.height = j_ref_img->height[0]; pre_buf.stride = j_ref_img->stride[0];
-                pre_buf.buf = j_ref_img->frame[0]; pre_buf.buf0 = j_ref_img->frame[0];
-                av1_init_inter_params(&inter_pred_params, j_bh_px, j_bw_px, block_y, block_x, 0, 0, 8, 0, 0, &sf, &pre_buf, ifilters);
-                inter_pred_params.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
-                enc_calc_subpel_params(&all_inter[ci].mv, &inter_pred_params, &src_ref, &subpel_params, &ref_st);
-                av1_make_inter_predictor(src_ref, ref_st, pred_f, j_bw_px, &inter_pred_params, &subpel_params);
+                const uint8_t *pred_f = cc_get_plane_pred_cached(ccAv1, j_ref_img, block_x, block_y,
+                                                                 j_bw_px, j_bh_px, all_inter[ci].mv, (int)j_flist[fi], 0);
                 uint64_t ssd_f = 0;
                 for (int r = 0; r < j_bh_px; ++r)
                     for (int c = 0; c < j_bw_px; ++c) {
