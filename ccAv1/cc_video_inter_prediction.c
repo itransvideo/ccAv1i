@@ -1259,12 +1259,7 @@ static TX_TYPE cc_inter_intra_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *
         itxfm_param.is_hbd = 0;
         itxfm_param.tx_set_type = tx_set_type;
         av1_inv_txfm_add(dqcoeff, recon_tmp, w, &itxfm_param);
-        uint64_t ssd = 0, nnz = 0;
-        for (int r = 0; r < h; ++r)
-            for (int c = 0; c < w; ++c) {
-                int d = (int)src[r * ccAv1->pCur_frame->stride[0] + c] - (int)recon_tmp[r * w + c];
-                ssd += (uint64_t)(d * d);
-            }
+        uint64_t ssd = (uint64_t)aom_sse(src, ccAv1->pCur_frame->stride[0], recon_tmp, w, w, h), nnz = 0;
         for (int k = 0; k < (int)av1_get_max_eob(luma_tx_size); ++k) if (qcoeff[k] != 0) nnz++;
         const double pre_score = (double)ssd * 128.0 + (double)rdmult * (double)nnz * 4.0;
         if (pre_score < best_pre) { best_pre = pre_score; chal_t = t; }
@@ -1612,12 +1607,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
             for (int fi = 0; fi < 3; ++fi) {
                 const uint8_t *pred_f = cc_get_plane_pred_cached(ccAv1, j_ref_img, block_x, block_y,
                                                                  j_bw_px, j_bh_px, all_inter[ci].mv, (int)j_flist[fi], 0);
-                uint64_t ssd_f = 0;
-                for (int r = 0; r < j_bh_px; ++r)
-                    for (int c = 0; c < j_bw_px; ++c) {
-                        int d = (int)j_src_l[r * j_src_st + c] - (int)pred_f[r * j_bw_px + c];
-                        ssd_f += (uint64_t)(d * d);
-                    }
+                uint64_t ssd_f = (uint64_t)aom_sse(j_src_l, j_src_st, pred_f, j_bw_px, j_bw_px, j_bh_px);
                 if (ssd_f < j_best_f_ssd) { j_best_f_ssd = ssd_f; j_sel_f = (int)j_flist[fi]; }
             }
             TX_TYPE jt_top[3];
@@ -1684,12 +1674,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
                                 xd.plane[0].width, xd.plane[0].height,
                                 luma_tx_size, (PREDICTION_MODE)m, 0, 0, FILTER_INTRA_MODES,
                                 recon_y, recon_y_stride, pred_y, y_w, 0, 0, AOM_PLANE_Y);
-        uint64_t ssd = 0;
-        for (int r = 0; r < y_h; ++r)
-            for (int c = 0; c < y_w; ++c) {
-                int d = (int)src_y[r * cur_y_stride + c] - (int)pred_y[r * y_w + c];
-                ssd += (uint64_t)(d * d);
-            }
+        uint64_t ssd = (uint64_t)aom_sse(src_y, cur_y_stride, pred_y, y_w, y_w, y_h);
         if (ssd < best_iy_ssd) { best_iy_ssd = ssd; best_iy = m; }
     }
 
@@ -1715,13 +1700,8 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
                                 xd.plane[2].width, xd.plane[2].height,
                                 uv_tx_size, get_uv_mode((UV_PREDICTION_MODE)m), 0, 0, FILTER_INTRA_MODES,
                                 recon_v, recon_v_stride, pred_v, uv_w, 0, 0, AOM_PLANE_V);
-        uint64_t ssd = 0;
-        for (int r = 0; r < uv_h; ++r)
-            for (int c = 0; c < uv_w; ++c) {
-                int du = (int)src_u[r * cur_u_stride + c] - (int)pred_u[r * uv_w + c];
-                int dv = (int)src_v[r * cur_v_stride + c] - (int)pred_v[r * uv_w + c];
-                ssd += (uint64_t)(du * du + dv * dv);
-            }
+        uint64_t ssd = (uint64_t)aom_sse(src_u, cur_u_stride, pred_u, uv_w, uv_w, uv_h) +
+                       (uint64_t)aom_sse(src_v, cur_v_stride, pred_v, uv_w, uv_w, uv_h);
         if (ssd < best_iuv_ssd) { best_iuv_ssd = ssd; best_iuv = m; }
     }
 
@@ -1785,12 +1765,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
             inter_pred_params.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
             enc_calc_subpel_params(&best_mv, &inter_pred_params, &src_ref, &subpel_params, &ref_st);
             av1_make_inter_predictor(src_ref, ref_st, pred_f, bw_px, &inter_pred_params, &subpel_params);
-            uint64_t ssd_f = 0;
-            for (int r = 0; r < bh_px; ++r)
-                for (int c = 0; c < bw_px; ++c) {
-                    int d = (int)src_l[r * src_l_st + c] - (int)pred_f[r * bw_px + c];
-                    ssd_f += (uint64_t)(d * d);
-                }
+            uint64_t ssd_f = (uint64_t)aom_sse(src_l, src_l_st, pred_f, bw_px, bw_px, bh_px);
             if (ssd_f < best_f_ssd) { best_f_ssd = ssd_f; best_filter = (int)flist[fi]; }
         }
     }
