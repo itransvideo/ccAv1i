@@ -188,6 +188,8 @@ typedef struct {
     tran_low_t pre_qcoeff[3][4096];
     tran_low_t pre_dqcoeff[3][4096];
     FRAME_CONTEXT fc_backup;
+    MACROBLOCKD filter_ctx_xd;
+    MACROBLOCKD mvrefs_xd;
     void *ec_buf;
     uint32_t ec_storage;
     CCPredCacheKey pred_key[512];

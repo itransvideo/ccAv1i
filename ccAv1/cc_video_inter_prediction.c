@@ -547,8 +547,9 @@ static ccAv1_frame_s *cc_ref_img_for(ccAv1_s *ccAv1, MV_REFERENCE_FRAME rf) {
     return ccAv1->ref_frame_bufs[ccAv1->remapped_ref_idx[rf - LAST_FRAME]];
 }
 
-static uint64_t cc_subpel_y_ssd(ccAv1_s *ccAv1, ccAv1_frame_s *ref_img, int block_x, int block_y,
-                                 int block_size, MV cand_mv, uint64_t limit) {
+static uint64_t cc_subpel_y_ssd(ccAv1_s *ccAv1, int block_x, int block_y,
+                                 int block_size, MV cand_mv, uint64_t limit,
+                                 InterPredParams *inter_pred_params_p) {
     cc_clamp_mv_ref(&cand_mv, ccAv1, block_x, block_y, block_size);
     const int src_stride = ccAv1->pCur_frame->stride[0];
     const uint8_t *src_buf = ccAv1->pCur_frame->frame[0] + block_y * src_stride + block_x;
@@ -556,20 +557,8 @@ static uint64_t cc_subpel_y_ssd(ccAv1_s *ccAv1, ccAv1_frame_s *ref_img, int bloc
     uint8_t *src;
     int src_stride_ref;
     SubpelParams subpel_params;
-    InterPredParams inter_pred_params;
-    struct buf_2d pre_buf;
-    struct scale_factors sf = {16384, 16384, 1024, 1024};
-    int_interpfilters interp_filters = av1_broadcast_interp_filter(EIGHTTAP_REGULAR);
-    pre_buf.width = ref_img->width[0];
-    pre_buf.height = ref_img->height[0];
-    pre_buf.stride = ref_img->stride[0];
-    pre_buf.buf = ref_img->frame[0];
-    pre_buf.buf0 = ref_img->frame[0];
-    av1_init_inter_params(&inter_pred_params, block_size, block_size, block_y, block_x,
-                          0, 0, 8, 0, 0, &sf, &pre_buf, interp_filters);
-    inter_pred_params.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
-    enc_calc_subpel_params(&cand_mv, &inter_pred_params, &src, &subpel_params, &src_stride_ref);
-    av1_make_inter_predictor(src, src_stride_ref, pred, block_size, &inter_pred_params, &subpel_params);
+    enc_calc_subpel_params(&cand_mv, inter_pred_params_p, &src, &subpel_params, &src_stride_ref);
+    av1_make_inter_predictor(src, src_stride_ref, pred, block_size, inter_pred_params_p, &subpel_params);
     uint64_t ssd = 0;
     for (int r = 0; r < block_size; r += 16) {
         const int ch = AOMMIN(16, block_size - r);
@@ -683,8 +672,21 @@ int findPredictMode(
 
     if(need_half_pixel)
     {
+        InterPredParams sub_ipp;
+        struct buf_2d sub_pre_buf;
+        struct scale_factors sub_sf = {16384, 16384, 1024, 1024};
+        int_interpfilters sub_ifilters = av1_broadcast_interp_filter(EIGHTTAP_REGULAR);
+        sub_pre_buf.width = ref_img->width[0];
+        sub_pre_buf.height = ref_img->height[0];
+        sub_pre_buf.stride = ref_img->stride[0];
+        sub_pre_buf.buf = ref_img->frame[0];
+        sub_pre_buf.buf0 = ref_img->frame[0];
+        av1_init_inter_params(&sub_ipp, block_size, block_size, block_y, block_x,
+                              0, 0, 8, 0, 0, &sub_sf, &sub_pre_buf, sub_ifilters);
+        sub_ipp.conv_params = get_conv_params_no_round(0, 0, sub_pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+
         MV best_mv = *mv;
-        uint64_t besterr = cc_subpel_y_ssd(ccAv1, ref_img, block_x, block_y, block_size, best_mv, UINT64_MAX);
+        uint64_t besterr = cc_subpel_y_ssd(ccAv1, block_x, block_y, block_size, best_mv, UINT64_MAX, &sub_ipp);
         static const MV sub_off[8] = {{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{1,-1},{-1,1},{1,1}};
         const int min_step = ccAv1->features.allow_high_precision_mv ? 1 : 2;
         for(int step=4; step>=min_step; step>>=1) {
@@ -692,7 +694,7 @@ int findPredictMode(
                 const MV center = best_mv;
                 for(int d=0; d<8; ++d) {
                     MV cand = {center.row + sub_off[d].row * step, center.col + sub_off[d].col * step};
-                    uint64_t e = cc_subpel_y_ssd(ccAv1, ref_img, block_x, block_y, block_size, cand, besterr);
+                    uint64_t e = cc_subpel_y_ssd(ccAv1, block_x, block_y, block_size, cand, besterr, &sub_ipp);
                     if(e < besterr) {
                         besterr = e;
                         best_mv = cand;
@@ -878,7 +880,7 @@ static TX_TYPE cc_if_intra_tx_type(const MB_MODE_INFO *mbmi, int plane,
 
 static void cc_set_neighbors_ref_counts_local(ccAv1_s *ccAv1, int block_x, int block_y) {
     const int p4x4 = (block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride;
-    memset(ccAv1->neighbors_ref_counts, 0, sizeof(uint8_t) * REF_FRAMES);
+    for (int i = 0; i < REF_FRAMES; ++i) ccAv1->neighbors_ref_counts[i] = 0;
     if ((block_y >> 2) > 0) {
         MB_MODE_INFO *above_mi = ccAv1->mi_grid_base[p4x4 - ccAv1->mi_grid_base_stride];
         if (above_mi->ref_frame[0] > INTRA_FRAME)
@@ -893,14 +895,13 @@ static void cc_set_neighbors_ref_counts_local(ccAv1_s *ccAv1, int block_x, int b
 
 extern int av1_get_pred_context_switchable_interp(const MACROBLOCKD *xd, int dir);
 static int cc_get_switchable_filter_ctx(ccAv1_s *ccAv1, int block_x, int block_y) {
-    MACROBLOCKD xd;
-    memset(&xd, 0, sizeof(xd));
+    MACROBLOCKD *xd = &((CCRdoScratch *)ccAv1->rdo_scratch)->filter_ctx_xd;
     const int p4 = (block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride;
-    xd.mi = &ccAv1->mi_grid_base[p4];
-    xd.mi_stride = ccAv1->mi_grid_base_stride;
-    xd.left_available = ((block_x >> 2) > 0);
-    xd.up_available = ((block_y >> 2) > 0);
-    return av1_get_pred_context_switchable_interp(&xd, 0);
+    xd->mi = &ccAv1->mi_grid_base[p4];
+    xd->mi_stride = ccAv1->mi_grid_base_stride;
+    xd->left_available = ((block_x >> 2) > 0);
+    xd->up_available = ((block_y >> 2) > 0);
+    return av1_get_pred_context_switchable_interp(xd, 0);
 }
 
 static void cc_write_block_header_common(ccAv1_s *ccAv1, const CCStdMvRefs *refs,
@@ -969,23 +970,22 @@ static void cc_compute_std_mv_refs(ccAv1_s *ccAv1, int block_x, int block_y,
     const int mi_col = block_x >> 2;
     const int bw = mi_size_wide[bsize];
     const int bh = mi_size_high[bsize];
-    MACROBLOCKD xd;
-    memset(&xd, 0, sizeof(xd));
-    xd.mi_stride = ccAv1->mi_grid_base_stride;
-    xd.mi = &ccAv1->mi_grid_base[mi_row * xd.mi_stride + mi_col];
-    xd.tile.mi_row_start = 0;
-    xd.tile.mi_col_start = 0;
-    xd.tile.mi_row_end = ccAv1->mi_height;
-    xd.tile.mi_col_end = ccAv1->mi_width;
+    MACROBLOCKD *xd = &((CCRdoScratch *)ccAv1->rdo_scratch)->mvrefs_xd;
+    xd->mi_stride = ccAv1->mi_grid_base_stride;
+    xd->mi = &ccAv1->mi_grid_base[mi_row * xd->mi_stride + mi_col];
+    xd->tile.mi_row_start = 0;
+    xd->tile.mi_col_start = 0;
+    xd->tile.mi_row_end = ccAv1->mi_height;
+    xd->tile.mi_col_end = ccAv1->mi_width;
     for (int p = 0; p < 3; ++p) {
-        xd.plane[p].subsampling_x = (p > 0);
-        xd.plane[p].subsampling_y = (p > 0);
+        xd->plane[p].subsampling_x = (p > 0);
+        xd->plane[p].subsampling_y = (p > 0);
     }
-    set_plane_n4(&xd, bw, bh, 3);
-    set_mi_row_col(&xd, &xd.tile, mi_row, bh, mi_col, bw,
+    set_plane_n4(xd, bw, bh, 3);
+    set_mi_row_col(xd, &xd->tile, mi_row, bh, mi_col, bw,
                    ccAv1->mi_height, ccAv1->mi_width);
 
-    MB_MODE_INFO *mbmi = xd.mi[0];
+    MB_MODE_INFO *mbmi = xd->mi[0];
     mbmi->bsize = bsize;
     mbmi->ref_frame[0] = ref_frame0;
     mbmi->ref_frame[1] = NONE_FRAME;
@@ -994,7 +994,7 @@ static void cc_compute_std_mv_refs(ccAv1_s *ccAv1, int block_x, int block_y,
     const MV_REFERENCE_FRAME rf = av1_ref_frame_type(mbmi->ref_frame);
     out->rf = rf;
     out->ref_frame0 = ref_frame0;
-    av1_find_mv_refs(s_cm, &xd, mbmi, rf, out->ref_mv_count, out->ref_mv_stack,
+    av1_find_mv_refs(s_cm, xd, mbmi, rf, out->ref_mv_count, out->ref_mv_stack,
                      out->ref_mv_weight, out->ref_mvs, NULL, out->inter_mode_ctx);
     av1_find_best_ref_mvs(ccAv1->features.allow_high_precision_mv,
                           out->ref_mvs[rf], &out->nearest_mv, &out->near_mv,
