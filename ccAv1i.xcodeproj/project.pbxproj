@@ -119,6 +119,12 @@
 		1E366A3D289E4D5A85236D0A /* wedge_utils_neon.c in Sources */ = {isa = PBXBuildFile; fileRef = 7CAC93F53F6344D4895908F5 /* wedge_utils_neon.c */; };
 		663ECF6E35AD449881EA7BFD /* highbd_fwd_txfm_neon.c in Sources */ = {isa = PBXBuildFile; fileRef = 2E18CD9EBA9D4688B368E03C /* highbd_fwd_txfm_neon.c */; };
 		A239E080EEC64916BB7A00F9 /* highbd_inv_txfm_neon.c in Sources */ = {isa = PBXBuildFile; fileRef = 95288EB7B25D4D129A3C8706 /* highbd_inv_txfm_neon.c */; };
+		130B1D144F6A4B508B3DF6EA /* convolve_neon_dotprod.c in Sources */ = {isa = PBXBuildFile; fileRef = 83C907B70018464E9454EEFA /* convolve_neon_dotprod.c */; settings = {COMPILER_FLAGS = "-march=armv8.2-a+dotprod -iquote /Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/build_v315 -iquote /Users/wangkai/Documents/work/Project_ccAv1/aom"; }; };
+		45C8FE99B53B4F66BA7847F3 /* sad_neon_dotprod.c in Sources */ = {isa = PBXBuildFile; fileRef = C2B65F707F934BBE9B54AFAF /* sad_neon_dotprod.c */; settings = {COMPILER_FLAGS = "-march=armv8.2-a+dotprod -iquote /Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/build_v315 -iquote /Users/wangkai/Documents/work/Project_ccAv1/aom"; }; };
+		58B58056F4BC48F2895B904A /* variance_neon_dotprod.c in Sources */ = {isa = PBXBuildFile; fileRef = E3662BBE18A543D3A4F7217B /* variance_neon_dotprod.c */; settings = {COMPILER_FLAGS = "-march=armv8.2-a+dotprod -iquote /Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/build_v315 -iquote /Users/wangkai/Documents/work/Project_ccAv1/aom"; }; };
+		596D582A5219457DBE4E79E1 /* subpel_variance_neon_dotprod.c in Sources */ = {isa = PBXBuildFile; fileRef = F8348814DB2E42F98B69E3B8 /* subpel_variance_neon_dotprod.c */; settings = {COMPILER_FLAGS = "-march=armv8.2-a+dotprod -iquote /Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/build_v315 -iquote /Users/wangkai/Documents/work/Project_ccAv1/aom"; }; };
+		32ECD4D1FC424EE6A5BF301C /* sse_neon_dotprod.c in Sources */ = {isa = PBXBuildFile; fileRef = C644F9DF7D4B4EADB5591644 /* sse_neon_dotprod.c */; settings = {COMPILER_FLAGS = "-march=armv8.2-a+dotprod -iquote /Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/build_v315 -iquote /Users/wangkai/Documents/work/Project_ccAv1/aom"; }; };
+		F38D5A27A01D470DBD54876E /* sum_squares_neon_dotprod.c in Sources */ = {isa = PBXBuildFile; fileRef = 8F631C4C38E94146B99BD8AE /* sum_squares_neon_dotprod.c */; settings = {COMPILER_FLAGS = "-march=armv8.2-a+dotprod -iquote /Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/build_v315 -iquote /Users/wangkai/Documents/work/Project_ccAv1/aom"; }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -253,6 +259,12 @@
 		7CAC93F53F6344D4895908F5 /* wedge_utils_neon.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = wedge_utils_neon.c; path = av1/encoder/arm/neon/wedge_utils_neon.c; sourceTree = "<group>"; };
 		2E18CD9EBA9D4688B368E03C /* highbd_fwd_txfm_neon.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = highbd_fwd_txfm_neon.c; path = av1/encoder/arm/neon/highbd_fwd_txfm_neon.c; sourceTree = "<group>"; };
 		95288EB7B25D4D129A3C8706 /* highbd_inv_txfm_neon.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = highbd_inv_txfm_neon.c; path = av1/common/arm/highbd_inv_txfm_neon.c; sourceTree = "<group>"; };
+		83C907B70018464E9454EEFA /* convolve_neon_dotprod.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = convolve_neon_dotprod.c; path = av1/dotprod_kernels/convolve_neon_dotprod.c; sourceTree = "<group>"; };
+		C2B65F707F934BBE9B54AFAF /* sad_neon_dotprod.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sad_neon_dotprod.c; path = av1/dotprod_kernels/sad_neon_dotprod.c; sourceTree = "<group>"; };
+		E3662BBE18A543D3A4F7217B /* variance_neon_dotprod.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = variance_neon_dotprod.c; path = av1/dotprod_kernels/variance_neon_dotprod.c; sourceTree = "<group>"; };
+		F8348814DB2E42F98B69E3B8 /* subpel_variance_neon_dotprod.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = subpel_variance_neon_dotprod.c; path = av1/dotprod_kernels/subpel_variance_neon_dotprod.c; sourceTree = "<group>"; };
+		C644F9DF7D4B4EADB5591644 /* sse_neon_dotprod.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sse_neon_dotprod.c; path = av1/dotprod_kernels/sse_neon_dotprod.c; sourceTree = "<group>"; };
+		8F631C4C38E94146B99BD8AE /* sum_squares_neon_dotprod.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sum_squares_neon_dotprod.c; path = av1/dotprod_kernels/sum_squares_neon_dotprod.c; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -373,6 +385,12 @@
 				7CAC93F53F6344D4895908F5 /* wedge_utils_neon.c */,
 				2E18CD9EBA9D4688B368E03C /* highbd_fwd_txfm_neon.c */,
 				95288EB7B25D4D129A3C8706 /* highbd_inv_txfm_neon.c */,
+				83C907B70018464E9454EEFA /* convolve_neon_dotprod.c */,
+				C2B65F707F934BBE9B54AFAF /* sad_neon_dotprod.c */,
+				E3662BBE18A543D3A4F7217B /* variance_neon_dotprod.c */,
+				F8348814DB2E42F98B69E3B8 /* subpel_variance_neon_dotprod.c */,
+				C644F9DF7D4B4EADB5591644 /* sse_neon_dotprod.c */,
+				8F631C4C38E94146B99BD8AE /* sum_squares_neon_dotprod.c */,
 );
 			sourceTree = "<group>";
 		};
@@ -568,6 +586,12 @@
 				1E366A3D289E4D5A85236D0A /* wedge_utils_neon.c in Sources */,
 				663ECF6E35AD449881EA7BFD /* highbd_fwd_txfm_neon.c in Sources */,
 				A239E080EEC64916BB7A00F9 /* highbd_inv_txfm_neon.c in Sources */,
+				130B1D144F6A4B508B3DF6EA /* convolve_neon_dotprod.c in Sources */,
+				45C8FE99B53B4F66BA7847F3 /* sad_neon_dotprod.c in Sources */,
+				58B58056F4BC48F2895B904A /* variance_neon_dotprod.c in Sources */,
+				596D582A5219457DBE4E79E1 /* subpel_variance_neon_dotprod.c in Sources */,
+				32ECD4D1FC424EE6A5BF301C /* sse_neon_dotprod.c in Sources */,
+				F38D5A27A01D470DBD54876E /* sum_squares_neon_dotprod.c in Sources */,
 );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
