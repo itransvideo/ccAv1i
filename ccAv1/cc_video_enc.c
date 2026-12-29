@@ -728,6 +728,7 @@ void cc_encode_free(ccAv1_s *ccAv1)
     free(ccAv1->std_refs_cur_buf);
     if (ccAv1->rdo_scratch) {
         free(((CCRdoScratch *)ccAv1->rdo_scratch)->ec_buf);
+        aom_free(((CCRdoScratch *)ccAv1->rdo_scratch)->replay_cache);
     }
     aom_free(ccAv1->rdo_scratch);
     aom_free(ccAv1);

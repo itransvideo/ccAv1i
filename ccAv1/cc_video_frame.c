@@ -1256,13 +1256,25 @@ static void cc_restore_post_snap(CCPartPostSnap *s, ccAv1_s *ccAv1, int block_x,
     ccAv1->refmv_count = s->refmv_count;
 }
 
+CCInterReplayEntry *cc_get_replay_cache(ccAv1_s *ccAv1) {
+    CCRdoScratch *rs = (CCRdoScratch *)ccAv1->rdo_scratch;
+    int need = ccAv1->mi_grid_base_stride * ccAv1->mi_height;
+    if (rs->replay_cache_cap < need) {
+        aom_free(rs->replay_cache);
+        rs->replay_cache = (CCInterReplayEntry *)aom_calloc((size_t)need, sizeof(CCInterReplayEntry));
+        rs->replay_cache_cap = rs->replay_cache ? need : 0;
+    }
+    return rs->replay_cache;
+}
+
 int try_encode_for_partition_search(
 int block_x,
 int block_y,
 int block_size,
 ccAv1_s *ccAv1)
 {
-
+    static int cc_tree_depth = 0;
+    const int _d_idx = cc_tree_depth++;
     const uint32_t start_tell = od_ec_enc_tell(&ccAv1->w->ec);
     int none_split_bits,split_bits;
     uint64_t none_split_ssd,split_ssd;
@@ -1295,7 +1307,22 @@ ccAv1_s *ccAv1)
 
 
 //    cc_write_partition(ccAv1,PARTITION_NONE,block_x,block_y,getBsize(block_size));
+    CCRdoScratch *rrs = (CCRdoScratch *)ccAv1->rdo_scratch;
+    CCInterReplayEntry *rcache = (ccAv1->encoding_stage == 0 && _d_idx < 4) ? cc_get_replay_cache(ccAv1) : NULL;
     cc_encode_block(block_x,block_y,block_size,ccAv1);
+    if (rcache) {
+        int nn = 0;
+        for (int j = 0; j < mi_h; j++)
+            for (int i = 0; i < mi_w; i++) {
+                int idx = (mi_x0 + i) + (mi_y0 + j) * ccAv1->mi_grid_base_stride;
+                if (nn < 256 && (mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height) {
+                    rrs->replay_none_idx[_d_idx][nn] = idx;
+                    rrs->replay_none_buf[_d_idx][nn] = rcache[idx];
+                    nn++;
+                }
+            }
+        rrs->replay_none_n[_d_idx] = nn;
+    }
     none_split_ssd = cc_encode_calc_ssd(block_x,block_y,block_size,ccAv1);
     none_split_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
     cc_save_post_snap(&post_s, ccAv1, block_x, block_y, mi_w, mi_h);
@@ -1349,6 +1376,10 @@ ccAv1_s *ccAv1)
     }
     else{
         cc_restore_post_snap(&post_s, ccAv1, block_x, block_y, mi_w, mi_h);
+        if (rcache) {
+            for (int k = 0; k < rrs->replay_none_n[_d_idx]; ++k)
+                rcache[rrs->replay_none_idx[_d_idx][k]] = rrs->replay_none_buf[_d_idx][k];
+        }
         cc_updata_partition_context(ccAv1, (block_y)>>2,(block_x)>>2, getBsize(block_size));
 
         size = block_size;
@@ -1358,6 +1389,7 @@ ccAv1_s *ccAv1)
             }
     }
     memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
+    cc_tree_depth--;
     return 0;
 }
 

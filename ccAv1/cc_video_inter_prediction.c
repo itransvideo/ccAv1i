@@ -1899,6 +1899,7 @@ int inter_prediction(
             TX_TYPE chosen_intra_tx = DCT_DCT;
             int chosen_filter = EIGHTTAP_REGULAR;
             CCStdMvRefs block_std_refs;
+            CCInterReplayEntry *rent = NULL;
             MV_REFERENCE_FRAME chosen_ref_frame = LAST_FRAME;
             PALETTE_MODE_INFO palette_mode_info_t={0};
             
@@ -1942,6 +1943,31 @@ int inter_prediction(
                 int rdo_is_inter = 1;
                 int rdo_force_skip = 0;
                 UV_PREDICTION_MODE rdo_uv_mode = UV_DC_PRED;
+                if (ccAv1->encoding_stage == 1) {
+                    CCRdoScratch *rrs = (CCRdoScratch *)ccAv1->rdo_scratch;
+                    int cidx = ((block_x + i1) >> 2) + ((block_y + j1) >> 2) * ccAv1->mi_grid_base_stride;
+                    if (rrs->replay_cache) {
+                        CCInterReplayEntry *ce = &rrs->replay_cache[cidx];
+                        if (ce->valid && ce->block_x == block_x + i1 && ce->block_y == block_y + j1 && ce->block_size == block_size)
+                            rent = ce;
+                    }
+                }
+                if (rent) {
+                    mv.row = rent->mv_row; mv.col = rent->mv_col;
+                    ref_mv_idx = (uint8_t)rent->ref_mv_idx;
+                    mbmi_mode = (PREDICTION_MODE)rent->mode;
+                    mbmi_uv_mode = (UV_PREDICTION_MODE)rent->uv_mode;
+                    chosen_force_skip = rent->chosen_force_skip;
+                    chosen_tx_type = (TX_TYPE)rent->chosen_tx_type;
+                    chosen_filter = rent->chosen_filter;
+                    chosen_ref_frame = (MV_REFERENCE_FRAME)rent->chosen_ref_frame;
+                    chosen_intra_tx = (TX_TYPE)rent->chosen_intra_tx;
+                    is_inter = rent->is_inter;
+                    block_std_refs.mode_ctx = (int16_t)rent->mode_ctx;
+                    ccAv1->refmv_count = rent->refmv_count;
+                    memcpy(ccAv1->ref_mv_stack, rent->ref_mv_stack, sizeof(rent->ref_mv_stack));
+                    memcpy(ccAv1->ref_mv_weight, rent->ref_mv_weight, sizeof(rent->ref_mv_weight));
+                } else {
                 cc_find_inter_mode_rdo(ccAv1, block_x+i1, block_y+j1, block_size,
                                        &rdo_mv, &rdo_mode, &rdo_ref_idx, &rdo_is_inter,
                                        &rdo_uv_mode, &rdo_force_skip, &block_std_refs, &chosen_tx_type, &chosen_filter,
@@ -1953,6 +1979,7 @@ int inter_prediction(
                 ref_mv_idx = (uint8_t)rdo_ref_idx;
                 mbmi_mode = rdo_mode;
                 mbmi_uv_mode = rdo_uv_mode;
+                }
 #else
                 if((mv_1.row!=mv.row)||(mv_1.col!=mv.col)||(ref_mv_idx_1!=ref_mv_idx)||(mbmi_mode1!=mbmi_mode))
                 {
@@ -1991,6 +2018,7 @@ int inter_prediction(
                     ccAv1->mi_grid_base[idx]->mv[0].as_mv.col =mv.col;
                     ccAv1->mi_grid_base[idx]->mv[0].as_mv.row =mv.row;
                     ccAv1->mi_grid_base[idx]->palette_mode_info =  palette_mode_info_t;
+                    ccAv1->mi_grid_base[idx]->filter_intra_mode_info.use_filter_intra = 0;
                 }
 
             CCRdoScratch *rs_pre = (CCRdoScratch *)ccAv1->rdo_scratch;
@@ -2003,7 +2031,7 @@ int inter_prediction(
             int block_skip = 1;
             const TX_SIZE luma_tx_size = AOMMIN(TX_64X64, max_txsize_lookup[bsize]);
             MACROBLOCKD *xd_intra_pre = is_inter ? NULL : cc_setup_if_xd(ccAv1, block_x+i1, block_y+j1, bsize, luma_tx_size);
-            if (!is_inter) {
+            if (!is_inter && !rent) {
                 const TX_SIZE uv_tx_sz = max_txsize_rect_lookup[ss_size_lookup[bsize][1][1]];
                 const int q_i = ccAv1->enc_quant_dequant_params.dequants.y_dequant_QTX[mbmi->current_qindex][0];
                 const int64_t rdmult_i = (int64_t)(0.06 * (double)q_i * (double)q_i * (3.2 + 0.0015 * (double)q_i));
@@ -2011,6 +2039,31 @@ int inter_prediction(
                                                                 block_size, bsize, luma_tx_size, uv_tx_sz,
                                                                 mbmi_mode, mbmi_uv_mode, ref_mv_idx, rdmult_i,
                                                                 cc_if_intra_tx_type(mbmi, 0, luma_tx_size));
+            }
+            if (ccAv1->encoding_stage == 0) {
+                CCRdoScratch *rrs = (CCRdoScratch *)ccAv1->rdo_scratch;
+                CCInterReplayEntry *rc = rrs->replay_cache ? rrs->replay_cache : cc_get_replay_cache(ccAv1);
+                if (rc) {
+                    CCInterReplayEntry ent;
+                    ent.valid = 1;
+                    ent.block_x = block_x + i1; ent.block_y = block_y + j1; ent.block_size = block_size;
+                    ent.is_inter = is_inter;
+                    ent.mv_row = mv.row; ent.mv_col = mv.col; ent.ref_mv_idx = ref_mv_idx;
+                    ent.mode = mbmi_mode; ent.uv_mode = mbmi_uv_mode;
+                    ent.chosen_force_skip = chosen_force_skip;
+                    ent.chosen_tx_type = chosen_tx_type; ent.chosen_intra_tx = chosen_intra_tx;
+                    ent.chosen_filter = chosen_filter; ent.chosen_ref_frame = chosen_ref_frame;
+                    ent.mode_ctx = block_std_refs.mode_ctx;
+                    ent.refmv_count = ccAv1->refmv_count;
+                    memcpy(ent.ref_mv_stack, ccAv1->ref_mv_stack, sizeof(ent.ref_mv_stack));
+                    memcpy(ent.ref_mv_weight, ccAv1->ref_mv_weight, sizeof(ent.ref_mv_weight));
+                    const int cneed = rrs->replay_cache_cap;
+                    for (int j = 0; j < (txhpx >> 2); ++j)
+                        for (int i = 0; i < (txwpx >> 2); ++i) {
+                            int ci = (((block_y + j1) >> 2) + j) * ccAv1->mi_grid_base_stride + ((block_x + i1) >> 2) + i;
+                            if (ci >= 0 && ci < cneed) rc[ci] = ent;
+                        }
+                }
             }
 
             for (int plane = 0; plane < num_planes; ++plane)

@@ -183,6 +183,15 @@ typedef struct {
 } CCShortlistCacheEntry;
 
 typedef struct {
+    int valid, block_x, block_y, block_size, is_inter;
+    int mv_row, mv_col, ref_mv_idx, mode, uv_mode;
+    int chosen_force_skip, chosen_tx_type, chosen_intra_tx, chosen_filter, chosen_ref_frame;
+    int mode_ctx, refmv_count;
+    CANDIDATE_MV ref_mv_stack[MAX_REF_MV_STACK_SIZE];
+    uint16_t ref_mv_weight[MAX_REF_MV_STACK_SIZE];
+} CCInterReplayEntry;
+
+typedef struct {
     tran_low_t qcoeff[3][4096];
     tran_low_t dqcoeff[3][4096];
     tran_low_t pre_qcoeff[3][4096];
@@ -199,7 +208,14 @@ typedef struct {
     CCShortlistCacheEntry sl_cache[32];
     struct macroblock_plane cand_qparams[3];
     int cand_qparams_key;
+    CCInterReplayEntry *replay_cache;
+    int replay_cache_cap;
+    CCInterReplayEntry replay_none_buf[4][256];
+    int replay_none_idx[4][256];
+    int replay_none_n[4];
 } CCRdoScratch;
+
+CCInterReplayEntry *cc_get_replay_cache(ccAv1_s *ccAv1);
 
 void cc_encode_free(ccAv1_s *ccAv1);
 void cc_clear_context(ccAv1_s* pccAv1);
