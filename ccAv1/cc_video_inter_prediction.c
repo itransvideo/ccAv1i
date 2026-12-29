@@ -6,6 +6,7 @@
 //
 
 #include "cc_video_inter_prediction.h"
+#include "av1/encoder/partition_model_weights.h"
 #include "cc_video_frame.h"
 
 #include "av1/common/enums.h"
@@ -1835,6 +1836,193 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     *best_is_inter_out = best_is_inter;
     *best_uv_mode_out = best_uv_mode;
     cc_apply_std_ref_stack(ccAv1, std_refs_out);
+}
+
+typedef struct {
+    unsigned int sse, var;
+} CCSmsFeatVal;
+
+static CCSmsFeatVal cc_sms_me_compute(ccAv1_s *ccAv1, int block_x, int block_y, int bs) {
+    CCSmsFeatVal out = {0, 0};
+    ccAv1_frame_s *ref_img = cc_ref_img_for(ccAv1, LAST_FRAME);
+    const int src_stride = ccAv1->pCur_frame->stride[0];
+    const uint8_t *src = ccAv1->pCur_frame->frame[0] + block_y * src_stride + block_x;
+    const int ref_stride = ref_img->stride[0];
+    const uint8_t *ref_base = ref_img->frame[0] + block_y * ref_stride + block_x;
+
+    static const int steps[5] = {16, 8, 4, 2, 1};
+    static const int dx[4] = {1, -1, 0, 0};
+    static const int dy[4] = {0, 0, 1, -1};
+    int fx = 0, fy = 0;
+    uint64_t best_sad = (uint64_t)sad(src, src_stride, ref_base, ref_stride, bs, bs);
+    for (int si = 0; si < 5; ++si) {
+        const int step = steps[si];
+        for (int pass = 0; pass < 2; ++pass) {
+            int nx_best = fx, ny_best = fy;
+            uint64_t sb = best_sad;
+            for (int d = 0; d < 4; ++d) {
+                int nx = CLIP(fx + dx[d] * step, -32, 32);
+                int ny = CLIP(fy + dy[d] * step, -32, 32);
+                nx = CLIP(nx, -block_x, ccAv1->width - block_x - bs);
+                ny = CLIP(ny, -block_y, ccAv1->height - block_y - bs);
+                if (nx == fx && ny == fy) continue;
+                uint64_t cs = (uint64_t)sad(src, src_stride, ref_base + ny * ref_stride + nx,
+                                            ref_stride, bs, bs);
+                if (cs < sb) { sb = cs; nx_best = nx; ny_best = ny; }
+            }
+            if (nx_best == fx && ny_best == fy) break;
+            fx = nx_best; fy = ny_best; best_sad = sb;
+        }
+    }
+    MV mv8 = {(int16_t)(fy * 8), (int16_t)(fx * 8)};
+    cc_clamp_mv_ref(&mv8, ccAv1, block_x, block_y, bs);
+
+    InterPredParams sub_ipp;
+    struct buf_2d pre_buf;
+    struct scale_factors sf = {16384, 16384, 1024, 1024};
+    int_interpfilters filt = av1_broadcast_interp_filter(EIGHTTAP_REGULAR);
+    pre_buf.width = ref_img->width[0]; pre_buf.height = ref_img->height[0];
+    pre_buf.stride = ref_img->stride[0]; pre_buf.buf = ref_img->frame[0]; pre_buf.buf0 = ref_img->frame[0];
+    av1_init_inter_params(&sub_ipp, bs, bs, block_y, block_x, 0, 0, 8, 0, 0, &sf, &pre_buf, filt);
+    sub_ipp.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+
+    uint64_t best_err = cc_subpel_y_ssd(ccAv1, block_x, block_y, bs, mv8, UINT64_MAX, &sub_ipp);
+    static const MV s_off[4] = {{0, 4}, {0, -4}, {4, 0}, {-4, 0}};
+    for (int pass = 0; pass < 2; ++pass) {
+        MV center = mv8;
+        for (int d = 0; d < 4; ++d) {
+            MV cand = {(int16_t)(center.row + s_off[d].row), (int16_t)(center.col + s_off[d].col)};
+            uint64_t e = cc_subpel_y_ssd(ccAv1, block_x, block_y, bs, cand, best_err, &sub_ipp);
+            if (e < best_err) { best_err = e; mv8 = cand; cc_clamp_mv_ref(&mv8, ccAv1, block_x, block_y, bs); }
+        }
+        if (mv8.row == center.row && mv8.col == center.col) break;
+    }
+    for (int pass = 0; pass < 2; ++pass) {
+        MV center = mv8;
+        for (int d = 0; d < 4; ++d) {
+            MV cand = {(int16_t)(center.row + (s_off[d].row >> 1)), (int16_t)(center.col + (s_off[d].col >> 1))};
+            uint64_t e = cc_subpel_y_ssd(ccAv1, block_x, block_y, bs, cand, best_err, &sub_ipp);
+            if (e < best_err) { best_err = e; mv8 = cand; cc_clamp_mv_ref(&mv8, ccAv1, block_x, block_y, bs); }
+        }
+        if (mv8.row == center.row && mv8.col == center.col) break;
+    }
+
+    const uint8_t *pred = cc_get_plane_pred_cached(ccAv1, ref_img, block_x, block_y, bs, bs, mv8, EIGHTTAP_REGULAR, 0);
+    const uint32_t sse = aom_sse(src, src_stride, pred, bs, bs, bs);
+    int64_t rsum = 0;
+    for (int r = 0; r < bs; ++r) {
+        for (int c = 0; c < bs; ++c) rsum += (int)src[r * src_stride + c] - (int)pred[r * bs + c];
+    }
+    out.sse = sse;
+    out.var = sse - (uint32_t)(((uint64_t)(rsum * rsum)) / (uint32_t)(bs * bs));
+    return out;
+}
+
+static CCSmsFeatVal cc_sms_me_get(ccAv1_s *ccAv1, int block_x, int block_y, int bs, int clear_key) {
+    CCRdoScratch *rs = (CCRdoScratch *)ccAv1->rdo_scratch;
+    if (clear_key) {
+        memset(rs->sms_me_cache, 0, sizeof(rs->sms_me_cache));
+    }
+    unsigned int hsh = (unsigned int)((block_x * 2654435761u) ^ (block_y * 2246822519u) ^ (bs * 3266489917u));
+    int slot = (hsh >> 8) & 255;
+    for (int k = 0; k < 4; ++k) {
+        int idx = (slot + k) & 255;
+        if (rs->sms_me_cache[idx].valid && rs->sms_me_cache[idx].block_x == block_x &&
+            rs->sms_me_cache[idx].block_y == block_y && rs->sms_me_cache[idx].bs == bs) {
+            CCSmsFeatVal r = {rs->sms_me_cache[idx].sse, rs->sms_me_cache[idx].var};
+            return r;
+        }
+    }
+    CCSmsFeatVal r = cc_sms_me_compute(ccAv1, block_x, block_y, bs);
+    int ins = slot;
+    for (int k = 0; k < 4; ++k) {
+        int idx = (slot + k) & 255;
+        if (!rs->sms_me_cache[idx].valid) { ins = idx; break; }
+    }
+    rs->sms_me_cache[ins].valid = 1;
+    rs->sms_me_cache[ins].block_x = block_x;
+    rs->sms_me_cache[ins].block_y = block_y;
+    rs->sms_me_cache[ins].bs = bs;
+    rs->sms_me_cache[ins].sse = r.sse;
+    rs->sms_me_cache[ins].var = r.var;
+    return r;
+}
+
+static float cc_nn_forward_relu(const float *input, const NN_CONFIG *cfg) {
+    float buf_a[128], buf_b[128];
+    const float *cur_in = input;
+    float *cur_out = buf_a;
+    int n_in = cfg->num_inputs;
+    for (int layer = 0; layer < cfg->num_hidden_layers; ++layer) {
+        const int n_out = cfg->num_hidden_nodes[layer];
+        const float *w = cfg->weights[layer];
+        const float *b = cfg->bias[layer];
+        for (int o = 0; o < n_out; ++o) {
+            float acc = b[o];
+            const float *wr = w + (size_t)o * n_in;
+            for (int i = 0; i < n_in; ++i) acc += wr[i] * cur_in[i];
+            cur_out[o] = acc > 0.0f ? acc : 0.0f;
+        }
+        if (cur_out == buf_a) { cur_in = buf_a; cur_out = buf_b; }
+        else { cur_in = buf_b; cur_out = buf_a; }
+        n_in = n_out;
+    }
+    float res = cfg->bias[cfg->num_hidden_layers][0];
+    const float *w = cfg->weights[cfg->num_hidden_layers];
+    for (int i = 0; i < n_in; ++i) res += w[i] * cur_in[i];
+    const float inv_prec = 1.0f / 512.0f;
+    res = (float)((int)(res * 512.0f + 0.5f)) * inv_prec;
+    return res;
+}
+
+void cc_sms_ml_partition_flags(ccAv1_s *ccAv1, int block_x, int block_y, int block_size,
+                               int agg_ns, float ns_off, int agg_so, float so_off,
+                               int *no_split, int *split_only) {
+    *no_split = 0; *split_only = 0;
+    int bsize_idx = (block_size == 64) ? 1 : ((block_size == 32) ? 2 : ((block_size == 16) ? 3 : 4));
+    CCSmsFeatVal whole = cc_sms_me_get(ccAv1, block_x, block_y, block_size, (block_x == 0 && block_y == 0));
+    float features[17];
+    features[0] = logf(1.0f + (float)whole.sse);
+    features[1] = logf(1.0f + (float)whole.var);
+    const int half = block_size >> 1;
+    for (int r = 0; r < 4; ++r) {
+        const int sx = block_x + (r & 1) * half;
+        const int sy = block_y + (r >> 1) * half;
+        CCSmsFeatVal sub = cc_sms_me_get(ccAv1, sx, sy, half, 0);
+        features[2 + 2 * r] = logf(1.0f + (float)sub.sse);
+        features[3 + 2 * r] = logf(1.0f + (float)sub.var);
+    }
+    const int q = av1_dc_quant_QTX(ccAv1->quant_params.base_qindex, 0, 8);
+    features[10] = logf(1.0f + (float)(q * q) / 256.0f);
+    const int p4x4 = (block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride;
+    BLOCK_SIZE def_bs = subsize_lookup[0][(int)(log2(block_size >> 2))];
+    const int has_above = ((block_y >> 2) > 0);
+    const int has_left = ((block_x >> 2) > 0);
+    BLOCK_SIZE above_bs = def_bs, left_bs = def_bs;
+    if (has_above) above_bs = ccAv1->mi_grid_base[p4x4 - ccAv1->mi_grid_base_stride]->bsize;
+    if (has_left) left_bs = ccAv1->mi_grid_base[p4x4 - 1]->bsize;
+    features[11] = (float)has_above;
+    features[12] = (float)mi_size_wide_log2[above_bs];
+    features[13] = (float)mi_size_high_log2[above_bs];
+    features[14] = (float)has_left;
+    features[15] = (float)mi_size_wide_log2[left_bs];
+    features[16] = (float)mi_size_high_log2[left_bs];
+
+    const float *mean = av1_simple_motion_search_split_mean[bsize_idx];
+    const float *stdv = av1_simple_motion_search_split_std[bsize_idx];
+    float norm_f[17];
+    for (int i = 0; i < 17; ++i) norm_f[i] = (features[i] - mean[i]) / stdv[i];
+    const NN_CONFIG *nn_cfg = av1_simple_motion_search_split_nn_config[bsize_idx];
+    const float score = cc_nn_forward_relu(norm_f, nn_cfg);
+
+    const int min_dim = AOMMIN(ccAv1->width, ccAv1->height);
+    const int res_idx = (min_dim >= 720) + (min_dim >= 480);
+    int agg_ns_c = CLIP(agg_ns, 0, 3);
+    int agg_so_c = CLIP(agg_so, 0, 3);
+    const float so_th = av1_simple_motion_search_split_thresh[agg_so_c][res_idx][bsize_idx] + so_off;
+    const float ns_th = av1_simple_motion_search_no_split_thresh[agg_ns_c][res_idx][bsize_idx] + ns_off;
+    if (score < ns_th) *no_split = 1;
+    if (score > so_th) *split_only = 1;
 }
 
 int inter_prediction(

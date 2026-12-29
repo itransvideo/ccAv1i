@@ -1286,8 +1286,18 @@ ccAv1_s *ccAv1)
     int x_pos_mb=(block_x>>6)*16;
     int p4x4=mi_x0+mi_y0*ccAv1->mi_grid_base_stride;
 
+    const int ml_ns_agg = 2, ml_so_agg = 3;
+    const float ml_ns_off = -0.4f, ml_so_off = 2.0f;
+    int ml_no_split = 0, ml_skip_none = 0;
+    if (ccAv1->current_frame.frame_type != KEY_FRAME &&
+        block_size >= 16 &&
+        block_x + block_size <= ccAv1->width && block_y + block_size <= ccAv1->height) {
+        cc_sms_ml_partition_flags(ccAv1, block_x, block_y, block_size,
+                                  ml_ns_agg, ml_ns_off, ml_so_agg, ml_so_off,
+                                  &ml_no_split, &ml_skip_none);
+    }
+    const int do_prune = ml_no_split;
 
-    // save current context
     od_ec_enc dst;
     od_ec_enc_checkpoint(&dst,&(ccAv1->w->ec));
     FRAME_CONTEXT fc_search_save;
@@ -1295,56 +1305,64 @@ ccAv1_s *ccAv1)
     cc_copy_context(left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,
         ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,32);
     cc_copy_context(top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer, &ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb],16);
-    for(int j=0;j<mi_h;j++)
-        for(int i=0;i<mi_w;i++){
-            int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            if ((mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO)); }
-        }
-
-
-
-//    cc_write_partition(ccAv1,PARTITION_NONE,block_x,block_y,getBsize(block_size));
-    CCRdoScratch *rrs = (CCRdoScratch *)ccAv1->rdo_scratch;
-    CCInterReplayEntry *rcache = (ccAv1->encoding_stage == 0 && _d_idx < 4) ? cc_get_replay_cache(ccAv1) : NULL;
-    cc_encode_block(block_x,block_y,block_size,ccAv1);
-    if (rcache) {
-        int nn = 0;
-        for (int j = 0; j < mi_h; j++)
-            for (int i = 0; i < mi_w; i++) {
-                int idx = (mi_x0 + i) + (mi_y0 + j) * ccAv1->mi_grid_base_stride;
-                if (nn < 256 && (mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height) {
-                    rrs->replay_none_idx[_d_idx][nn] = idx;
-                    rrs->replay_none_buf[_d_idx][nn] = rcache[idx];
-                    nn++;
-                }
+    if (!ml_skip_none) {
+        for(int j=0;j<mi_h;j++)
+            for(int i=0;i<mi_w;i++){
+                int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
+                if ((mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO)); }
             }
-        rrs->replay_none_n[_d_idx] = nn;
     }
-    none_split_ssd = cc_encode_calc_ssd(block_x,block_y,block_size,ccAv1);
-    none_split_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
-    cc_save_post_snap(&post_s, ccAv1, block_x, block_y, mi_w, mi_h);
+
+    CCRdoScratch *rrs = (CCRdoScratch *)ccAv1->rdo_scratch;
+    CCInterReplayEntry *rcache = (ccAv1->encoding_stage == 0 && _d_idx < 4 && !ml_skip_none) ? cc_get_replay_cache(ccAv1) : NULL;
+    if (!ml_skip_none) {
+        cc_encode_block(block_x,block_y,block_size,ccAv1);
+        if (rcache) {
+            int nn = 0;
+            for (int j = 0; j < mi_h; j++)
+                for (int i = 0; i < mi_w; i++) {
+                    int idx = (mi_x0 + i) + (mi_y0 + j) * ccAv1->mi_grid_base_stride;
+                    if (nn < 256 && (mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height) {
+                        rrs->replay_none_idx[_d_idx][nn] = idx;
+                        rrs->replay_none_buf[_d_idx][nn] = rcache[idx];
+                        nn++;
+                    }
+                }
+            rrs->replay_none_n[_d_idx] = nn;
+        }
+        none_split_ssd = cc_encode_calc_ssd(block_x,block_y,block_size,ccAv1);
+        none_split_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
+        cc_save_post_snap(&post_s, ccAv1, block_x, block_y, mi_w, mi_h);
+    } else {
+        none_split_ssd = 0;
+        none_split_bits = 0;
+    }
 
     // restore current context
     od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
     memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
     cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
     cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
-    for(int j=0;j<mi_h;j++)
-        for(int i=0;i<mi_w;i++){
-            int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            if ((mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
-        }
+    if (!ml_skip_none) {
+        for(int j=0;j<mi_h;j++)
+            for(int i=0;i<mi_w;i++){
+                int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
+                if ((mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
+            }
+    }
 
     block_size>>=1;
-    for(int j=0;j<2;j++){
-        for(int i=0;i<2;i++){
+    if (!do_prune) {
+        for(int j=0;j<2;j++){
+            for(int i=0;i<2;i++){
 
-            if(block_size>8){
-                try_encode_for_partition_search(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
-            }
-            else{
-                cc_encode_block(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
-                cc_updata_partition_context(ccAv1, (block_y+j*block_size)>>2,(block_x+i*block_size)>>2, getBsize(block_size));
+                if(block_size>8){
+                    try_encode_for_partition_search(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
+                }
+                else{
+                    cc_encode_block(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
+                    cc_updata_partition_context(ccAv1, (block_y+j*block_size)>>2,(block_x+i*block_size)>>2, getBsize(block_size));
+                }
             }
         }
     }
@@ -1359,6 +1377,8 @@ ccAv1_s *ccAv1)
     const double rdmult = 0.06 * (double)q * (double)q * mult;
     none_split_rd = (int64_t)((double)none_split_bits * rdmult + (double)none_split_ssd * 128.0);
     split_rd = (int64_t)((double)split_bits * rdmult + (double)split_ssd * 128.0);
+    if (do_prune) split_rd = INT64_MAX;
+    if (ml_skip_none) none_split_rd = INT64_MAX;
 
     int size;
     if(split_rd<none_split_rd){

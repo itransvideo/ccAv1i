@@ -213,6 +213,10 @@ typedef struct {
     CCInterReplayEntry replay_none_buf[4][256];
     int replay_none_idx[4][256];
     int replay_none_n[4];
+    struct {
+        int valid, block_x, block_y, bs;
+        unsigned int sse, var;
+    } sms_me_cache[256];
     uint8_t eval_pred_tmp[64 * 64];
     uint8_t eval_recon_tmp[64 * 64];
     int16_t eval_src_diff[4096];
@@ -220,6 +224,9 @@ typedef struct {
 } CCRdoScratch;
 
 CCInterReplayEntry *cc_get_replay_cache(ccAv1_s *ccAv1);
+void cc_sms_ml_partition_flags(ccAv1_s *ccAv1, int block_x, int block_y, int block_size,
+                               int agg_ns, float ns_off, int agg_so, float so_off,
+                               int *no_split, int *split_only);
 
 void cc_encode_free(ccAv1_s *ccAv1);
 void cc_clear_context(ccAv1_s* pccAv1);
