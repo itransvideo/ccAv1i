@@ -396,7 +396,6 @@ static int64_t cc_intra_eval_rdo_candidate_ex(
     const bool reduced_tx_set = ccAv1->features.reduced_tx_set_used;
     const BLOCK_SIZE sb_size = ccAv1->seq_params.sb_size;
     const int enable_edge_filter = ccAv1->seq_params.enable_intra_edge_filter;
-    const int sbcounter = ccAv1->pccAv1_SB->sb_y * ccAv1->SB_width + ccAv1->pccAv1_SB->sb_x;
     const int bw = tx_size_wide[luma_tx_size] >> 2;
     const int bh = tx_size_high[luma_tx_size] >> 2;
 
@@ -487,38 +486,21 @@ static int64_t cc_intra_eval_rdo_candidate_ex(
     cc_intra_set_block_mi(ccAv1, blk_x, blk_y, bw, bh, bsize, luma_tx_size,
                           y_mode, y_angle, uv_mode, uv_angle, skip);
 
-    for (int plane = 0; plane < 3; ++plane) {
-        const int pixel_offset = ccAv1->pccAv1_SB->pixel_offset[plane];
-        tran_low_t *coeff = ccAv1->coeff_buffer_base[sbcounter].tcoeff[plane] + pixel_offset;
-        memcpy(coeff, qcoeff[plane], sizeof(tran_low_t) * tx_size_wide[plane_tx[plane]] * tx_size_high[plane_tx[plane]]);
-        ccAv1->coeff_buffer_base[sbcounter].eobs[plane][pixel_offset / 16] = eob[plane];
-        ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][pixel_offset / 16] = ent[plane];
-    }
-
     if (luma_tx_override >= 0 && eob[0] == 0) return INT64_MAX / 4;
 
-    aom_writer test_w;
-    memset(&test_w, 0, sizeof(test_w));
-    aom_start_encode(&test_w, NULL);
-    test_w.allow_update_cdf = 1;
-
-    FRAME_CONTEXT *fc_backup = &rs->fc_backup;
-    *fc_backup = *ccAv1->tile_ctx;
-    aom_writer *real_w = ccAv1->w;
-    ccAv1->w = &test_w;
-
+    cc_init_rate_cost_lut();
+    cc_fast_rate_acc = 0;
+    cc_fast_rate_on = 1;
     cc_write_intra_block_syntax(ccAv1, block_x, block_y, block_size);
-    for (int plane = 0; plane < 3; ++plane) {
-        if (!skip)
-            cc_write_coeffs_txb(ccAv1, block_y, block_x, plane, 0, plane_tx[plane], plane_tx_type[plane]);
+    unsigned long long racc = cc_fast_rate_acc;
+    cc_fast_rate_on = 0;
+    if (!skip) {
+        for (int plane = 0; plane < 3; ++plane)
+            cc_cost_coeffs_txb_direct(ccAv1, qcoeff[plane], eob[plane], ent[plane],
+                                      plane, plane_tx[plane], plane_tx_type[plane],
+                                      0, (PREDICTION_MODE)y_mode, &racc);
     }
-
-    uint32_t encoded_bytes = 0;
-    (void)od_ec_enc_done(&test_w.ec, &encoded_bytes);
-    const int total_bits = od_ec_enc_tell(&test_w.ec);
-    od_ec_enc_clear(&test_w.ec);
-    ccAv1->w = real_w;
-    *ccAv1->tile_ctx = *fc_backup;
+    const int total_bits = (int)((racc + 128) >> 8);
 
     return (int64_t)total_bits * rdmult + (int64_t)dist * 128;
 }

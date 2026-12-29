@@ -290,6 +290,17 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
   }
 }
 
+void cc_init_rate_cost_lut(void) {
+  static int done = 0;
+  if (done) return;
+  cc_rate_cost_lut[0] = (uint16_t)(256 * 15);
+  for (int p = 1; p < 32768; ++p) {
+    double v = 256.0 * (log(32768.0 / (double)p) / log(2.0));
+    cc_rate_cost_lut[p] = (uint16_t)(v + 0.5);
+  }
+  done = 1;
+}
+
 static INLINE uint64_t cc_fast_sym_cost(const aom_cdf_prob *cdf, int symb) {
   int p15 = (symb > 0) ? ((int)cdf[symb - 1] - (int)cdf[symb]) : (32768 - (int)cdf[0]);
   if (p15 < 1) p15 = 1;
@@ -301,6 +312,7 @@ void cc_cost_coeffs_txb_direct(ccAv1_s *ccAv1, const tran_low_t *tcoeff, int eob
                                int plane, TX_SIZE tx_size, TX_TYPE tx_type,
                                int is_inter, PREDICTION_MODE intra_mode,
                                unsigned long long *rate_acc) {
+  cc_init_rate_cost_lut();
   const PLANE_TYPE plane_type = get_plane_type(plane);
   const int txb_skip_ctx = ent & TXB_SKIP_CTX_MASK;
   const TX_SIZE txs_ctx = get_txsize_entropy_ctx(tx_size);

@@ -1190,15 +1190,7 @@ static int64_t cc_inter_eval_mode_cand_ex(
 
     if (tx_type_override >= 0 && eob[0] == 0) return INT64_MAX / 4;
 
-    static int cc_lut_inited = 0;
-    if (!cc_lut_inited) {
-        cc_rate_cost_lut[0] = (uint16_t)(256 * 15);
-        for (int p = 1; p < 32768; ++p) {
-            double v = 256.0 * (log(32768.0 / (double)p) / log(2.0));
-            cc_rate_cost_lut[p] = (uint16_t)(v + 0.5);
-        }
-        cc_lut_inited = 1;
-    }
+    cc_init_rate_cost_lut();
     cc_fast_rate_acc = 0;
     cc_fast_rate_on = 1;
 
