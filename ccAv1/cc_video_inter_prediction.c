@@ -1696,7 +1696,9 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     uint8_t pred_u[64 * 64], pred_v[64 * 64];
     uint64_t best_iuv_ssd = UINT64_MAX;
     int best_iuv = UV_DC_PRED;
-    for (int m = 0; m < 13; ++m) {
+    static const int s_uv_list[6] = {UV_DC_PRED, UV_V_PRED, UV_H_PRED, UV_SMOOTH_PRED, UV_D45_PRED, UV_D135_PRED};
+    for (int ui = 0; ui < 6; ++ui) {
+        int m = s_uv_list[ui];
         av1_predict_intra_block(xd, ccAv1->seq_params.sb_size,
                                 ccAv1->seq_params.enable_intra_edge_filter,
                                 xd->plane[1].width, xd->plane[1].height,
