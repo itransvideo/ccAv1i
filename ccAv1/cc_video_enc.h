@@ -32,6 +32,7 @@ struct _ccAv1_s{
     int SB_width,SB_height;
     int mi_width,mi_height;
     int kf_interval;
+    int fast_mode;
     void *std_refs_cm;
     void *std_refs_cur_buf;
     void *rdo_scratch;
@@ -159,6 +160,7 @@ struct ccAv1EncoderConfig {
     int fps_den;
     int kf_interval;
     int framelimit;
+    int fast_mode;
     int inputfile_set;
     int cq_level_set;
     int debug_enabled;
@@ -183,6 +185,11 @@ typedef struct {
 } CCShortlistCacheEntry;
 
 typedef struct {
+    unsigned int sse, var;
+    int mv_row, mv_col;
+} CCSmsFeatVal;
+
+typedef struct {
     int valid, block_x, block_y, block_size, is_inter;
     int mv_row, mv_col, ref_mv_idx, mode, uv_mode;
     int chosen_force_skip, chosen_tx_type, chosen_intra_tx, chosen_filter, chosen_ref_frame;
@@ -203,9 +210,9 @@ typedef struct {
     unsigned int if_xd_idx;
     void *ec_buf;
     uint32_t ec_storage;
-    CCPredCacheKey pred_key[512];
-    uint8_t pred_data[512][64 * 64];
-    CCShortlistCacheEntry sl_cache[32];
+    CCPredCacheKey pred_key[1024];
+    uint8_t pred_data[1024][64 * 64];
+    CCShortlistCacheEntry sl_cache[512];
     struct macroblock_plane cand_qparams[3];
     int cand_qparams_key;
     CCInterReplayEntry *replay_cache;
@@ -217,7 +224,7 @@ typedef struct {
         int valid, block_x, block_y, bs;
         unsigned int sse, var;
         int mv_row, mv_col;
-    } sms_me_cache[256];
+    } sms_me_cache[2048];
     uint8_t eval_pred_tmp[64 * 64];
     uint8_t eval_recon_tmp[64 * 64];
     int16_t eval_src_diff[4096];

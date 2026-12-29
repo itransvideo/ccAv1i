@@ -261,6 +261,11 @@ int cc_encode_frame(
 
 //    ccAv1->current_frame.refresh_frame_flags = 2;
     ccAv1->tile_ctx = ccAv1->fc;
+    if (ccAv1->fast_mode && ccAv1->rdo_scratch) {
+        CCRdoScratch *frs = (CCRdoScratch *)ccAv1->rdo_scratch;
+        memset(frs->pred_key, 0, sizeof(frs->pred_key));
+        memset(frs->sl_cache, 0, sizeof(frs->sl_cache));
+    }
     if (ccAv1->rdo_scratch) {
         CCRdoScratch *rs_init = (CCRdoScratch *)ccAv1->rdo_scratch;
         for (int i = 0; i < 512; ++i) rs_init->pred_key[i].ref_img = NULL;
@@ -647,9 +652,9 @@ void* cc_encode_init(
     memset(pccAv1->fc, 0, sizeof(*pccAv1->fc));
     memset(pccAv1->default_frame_context, 0, sizeof(*pccAv1->default_frame_context));
 
-    memset(pccAv1->update_type,0,sizeof(pccAv1->update_type)*MAX_STATIC_GF_GROUP_LENGTH);
-    memset(pccAv1->arf_src_offset,0,sizeof(pccAv1->arf_src_offset)*MAX_STATIC_GF_GROUP_LENGTH);
-    memset(pccAv1->frame_parallel_level,0,sizeof(pccAv1->frame_parallel_level)*MAX_STATIC_GF_GROUP_LENGTH);
+    memset(pccAv1->update_type, 0, sizeof(pccAv1->update_type));
+    memset(pccAv1->arf_src_offset, 0, sizeof(pccAv1->arf_src_offset));
+    memset(pccAv1->frame_parallel_level, 0, sizeof(pccAv1->frame_parallel_level));
     for(int i=0;i<REF_FRAMES;i++)
     {
         memset(&pccAv1->init_ref_bufs[i], 0, sizeof(RefCntBuffer));
@@ -1322,6 +1327,7 @@ static const struct arg_def cc_arg_kf = ARG_DEF(NULL, "kf-interval", 1, "Keyfram
 static const struct arg_def cc_arg_kf2 = ARG_DEF(NULL, "kf-max-dist", 1, "Alias for kf-interval");
 static const struct arg_def cc_arg_recon = ARG_DEF(NULL, "recon", 1, "Optional output path for reconstructed YUV");
 static const struct arg_def cc_arg_debug = ARG_DEF(NULL, "debug", 0, "Enable encoder block debug log");
+static const struct arg_def cc_arg_fast = ARG_DEF(NULL, "fast", 1, "Fast preset (0=high compression default, 1=fast mode)");
 
 void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
 {
@@ -1382,6 +1388,8 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
             snprintf(global->reconfile, sizeof(global->reconfile), "%s", arg.val);
         } else if (arg_match(&arg, &cc_arg_debug, argi)) {
             global->debug_enabled = 1;
+        } else if (arg_match(&arg, &cc_arg_fast, argi)) {
+            global->fast_mode = arg_parse_int(&arg);
         } else if (arg_match(&arg, &cc_arg_output, argi)) {
             snprintf(global->outputfile, sizeof(global->outputfile), "%s", arg.val);
             const char *slash = strrchr(arg.val, '/');
@@ -1546,6 +1554,7 @@ int main(int argc, const char * argv[]) {
     enc_handle = cc_encode_init(width, height, ucp_stream_unused);
     if (enc_handle == NULL) goto cleanup;
     enc_handle->kf_interval = global.kf_interval > 0 ? global.kf_interval : 100;
+    enc_handle->fast_mode = global.fast_mode;
     enc_handle->target_bandwidth = bitrate * 1000;
     pEncoding_stage = &enc_handle->encoding_stage;
 
