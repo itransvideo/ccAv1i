@@ -1067,13 +1067,23 @@ static int64_t cc_inter_eval_mode_cand_ex(
     const TX_SIZE plane_tx_arr[3] = {luma_tx_size, uv_tx_size, uv_tx_size};
     ccAv1_frame_s *ref_img = cc_ref_img_for(ccAv1, refs->ref_frame0);
 
-    cc_inter_set_cells_full(ccAv1, block_x, block_y, bw, bh, bsize, luma_tx_size,
-                            is_inter, mode, uv_mode, ref_mv_idx, mv, 1, refs->ref_frame0);
-    for (int j = 0; j < bh; ++j)
-        for (int i = 0; i < bw; ++i)
-            ccAv1->mi_grid_base[(block_x >> 2) + i + ((block_y >> 2) + j) * ccAv1->mi_grid_base_stride]->interp_filters =
-                av1_broadcast_interp_filter((InterpFilter)sel_f);
-    cc_apply_std_ref_stack(ccAv1, refs);
+    MB_MODE_INFO *top_mi = ccAv1->mi_grid_base[(block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride];
+    top_mi->mode = mode;
+    top_mi->uv_mode = uv_mode;
+    top_mi->angle_delta[PLANE_TYPE_Y] = 0;
+    top_mi->angle_delta[PLANE_TYPE_UV] = 0;
+    top_mi->bsize = bsize;
+    top_mi->partition = PARTITION_NONE;
+    top_mi->tx_size = luma_tx_size;
+    top_mi->ref_frame[0] = is_inter ? refs->ref_frame0 : INTRA_FRAME;
+    top_mi->ref_frame[1] = NONE_FRAME;
+    top_mi->ref_mv_idx = (uint8_t)ref_mv_idx;
+    top_mi->mv[0].as_mv = is_inter ? mv : (MV){0, 0};
+    top_mi->skip_txfm = (int8_t)1;
+    top_mi->filter_intra_mode_info.use_filter_intra = 0;
+    top_mi->palette_mode_info.palette_size[0] = 0;
+    top_mi->palette_mode_info.palette_size[1] = 0;
+    top_mi->interp_filters = av1_broadcast_interp_filter((InterpFilter)sel_f);
 
     MACROBLOCKD *xd = is_inter ? NULL : cc_setup_if_xd(ccAv1, block_x, block_y, bsize, luma_tx_size);
 
@@ -1106,9 +1116,9 @@ static int64_t cc_inter_eval_mode_cand_ex(
         uint8_t *pblock = ccAv1->pRecon_frame->frame[plane] + byp * stride + bxp;
         const uint8_t *src = ccAv1->pCur_frame->frame[plane] + byp * src_stride + bxp;
 
-        uint8_t pred_tmp[64 * 64];
-        uint8_t recon_tmp[64 * 64];
-        const uint8_t *pred_p = pred_tmp;
+        uint8_t *recon_tmp = rs->eval_recon_tmp;
+        const uint8_t *pred_p = rs->eval_pred_tmp;
+        uint8_t *pred_tmp = rs->eval_pred_tmp;
 
         TX_TYPE this_tx_type = (tx_type_override >= 0 && (is_inter || plane == 0)) ? (TX_TYPE)tx_type_override : (is_inter ? DCT_DCT : cc_if_intra_tx_type(blk_mbmi, plane, this_tx));
 
@@ -1130,7 +1140,7 @@ static int64_t cc_inter_eval_mode_cand_ex(
         }
         memcpy(recon_tmp, pred_p, (size_t)(w * h));
 
-        int16_t src_diff[4096];
+        int16_t *src_diff = rs->eval_src_diff;
         av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, src_stride, pred_p, w);
 
         TxfmParam txfm_param = {0};
@@ -1142,7 +1152,7 @@ static int64_t cc_inter_eval_mode_cand_ex(
         txfm_param.is_hbd = 0;
         QUANT_PARAM quant_param;
         av1_setup_quant(this_tx, 0, 1, 0, &quant_param);
-        tran_low_t tmp_coeff[4096];
+        tran_low_t *tmp_coeff = rs->eval_tmp_coeff;
         av1_fwd_txfm(src_diff, tmp_coeff, 64, &txfm_param);
 
         quant_func_list[quant_param.xform_quant_idx](tmp_coeff, av1_get_max_eob(this_tx), qparams,
@@ -1174,9 +1184,9 @@ static int64_t cc_inter_eval_mode_cand_ex(
     }
 
     if (force_skip) skip = 1;
-    for (int j = 0; j < bh; ++j)
-        for (int i = 0; i < bw; ++i)
-            ccAv1->mi_grid_base[(block_x >> 2) + i + ((block_y >> 2) + j) * ccAv1->mi_grid_base_stride]->skip_txfm = (int8_t)skip;
+    top_mi->skip_txfm = (int8_t)skip;
+    if (is_inter && (mode == NEWMV || have_nearmv_in_inter_mode(mode)))
+        cc_apply_std_ref_stack(ccAv1, refs);
 
     if (tx_type_override >= 0 && eob[0] == 0) return INT64_MAX / 4;
 

@@ -1063,11 +1063,8 @@ static uint64_t cc_encode_calc_ssd(int block_x, int block_y, int block_size, ccA
         const int src_stride = ccAv1->pCur_frame->stride[plane];
         uint8_t *pCur = ccAv1->pCur_frame->frame[plane] + (block_y >> ss) * src_stride + (block_x >> ss);
         uint8_t *pRec = ccAv1->pRecon_frame->frame[plane] + (block_y >> ss) * stride + (block_x >> ss);
-        for (int j = 0; j < (block_size >> ss); ++j)
-            for (int i = 0; i < (block_size >> ss); ++i) {
-                int d = (int)pCur[j*src_stride+i] - (int)pRec[j*stride+i];
-                sum += (uint64_t)(d * d);
-            }
+        const int w = block_size >> ss, h = block_size >> ss;
+        sum += (uint64_t)aom_sse(pCur, src_stride, pRec, stride, w, h);
     }
     return sum;
 }

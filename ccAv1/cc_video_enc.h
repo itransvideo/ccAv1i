@@ -213,6 +213,10 @@ typedef struct {
     CCInterReplayEntry replay_none_buf[4][256];
     int replay_none_idx[4][256];
     int replay_none_n[4];
+    uint8_t eval_pred_tmp[64 * 64];
+    uint8_t eval_recon_tmp[64 * 64];
+    int16_t eval_src_diff[4096];
+    tran_low_t eval_tmp_coeff[4096];
 } CCRdoScratch;
 
 CCInterReplayEntry *cc_get_replay_cache(ccAv1_s *ccAv1);
