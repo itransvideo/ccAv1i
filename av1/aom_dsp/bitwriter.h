@@ -73,8 +73,19 @@ int aom_stop_encode(aom_writer *w);
 
 int aom_tell_size(aom_writer *w);
 
+extern int cc_fast_rate_on;
+extern unsigned long long cc_fast_rate_acc;
+extern uint16_t cc_rate_cost_lut[32768];
+
 static INLINE void aom_write(aom_writer *w, int bit, int probability) {
   int p = (0x7FFFFF - (probability << 15) + probability) >> 8;
+  if (cc_fast_rate_on) {
+    unsigned int pf = bit ? (unsigned int)p : (32768u - (unsigned int)p);
+    if (pf < 1) pf = 1;
+    if (pf > 32767) pf = 32767;
+    cc_fast_rate_acc += cc_rate_cost_lut[pf];
+    return;
+  }
 #if CONFIG_BITSTREAM_DEBUG
   aom_cdf_prob cdf[2] = { (aom_cdf_prob)p, 32767 };
   bitstream_queue_push(bit, cdf, 2);
@@ -117,6 +128,13 @@ static INLINE void aom_write_cdf(aom_writer *w, int symb,
 
 static INLINE void aom_write_symbol(aom_writer *w, int symb, aom_cdf_prob *cdf,
                                     int nsymbs) {
+  if (cc_fast_rate_on) {
+    int p15 = (symb > 0) ? ((int)cdf[symb - 1] - (int)cdf[symb]) : (32768 - (int)cdf[0]);
+    if (p15 < 1) p15 = 1;
+    if (p15 > 32767) p15 = 32767;
+    cc_fast_rate_acc += cc_rate_cost_lut[p15];
+    return;
+  }
   aom_write_cdf(w, symb, cdf, nsymbs);
 #if DUMP_BITSTREAM
     if((dumpBitstream!=NULL)&(*pEncoding_stage))

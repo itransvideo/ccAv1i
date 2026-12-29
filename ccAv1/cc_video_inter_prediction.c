@@ -29,6 +29,10 @@ extern FILE *enc_dec_debug;
 
 extern const BLOCK_SIZE ss_size_lookup[BLOCK_SIZES_ALL][2][2];
 
+int cc_fast_rate_on = 0;
+unsigned long long cc_fast_rate_acc = 0;
+uint16_t cc_rate_cost_lut[32768] = {0};
+
 extern void av1_fwd_txfm(const int16_t *src_diff, tran_low_t *coeff, int diff_stride,
                          TxfmParam *txfm_param);
 
@@ -1169,18 +1173,17 @@ static int64_t cc_inter_eval_mode_cand_ex(
 
     if (tx_type_override >= 0 && eob[0] == 0) return INT64_MAX / 4;
 
-    aom_writer test_w;
-    memset(&test_w, 0, sizeof(test_w));
-    test_w.ec.buf = (unsigned char *)rs->ec_buf;
-    test_w.ec.storage = rs->ec_storage;
-    od_ec_enc_reset(&test_w.ec);
-    test_w.allow_update_cdf = 1;
-    FRAME_CONTEXT *real_tile_ctx = ccAv1->tile_ctx;
-    FRAME_CONTEXT *fc_work = &rs->fc_backup;
-    *fc_work = *real_tile_ctx;
-    aom_writer *real_w = ccAv1->w;
-    ccAv1->w = &test_w;
-    ccAv1->tile_ctx = fc_work;
+    static int cc_lut_inited = 0;
+    if (!cc_lut_inited) {
+        cc_rate_cost_lut[0] = (uint16_t)(256 * 15);
+        for (int p = 1; p < 32768; ++p) {
+            double v = 256.0 * (log(32768.0 / (double)p) / log(2.0));
+            cc_rate_cost_lut[p] = (uint16_t)(v + 0.5);
+        }
+        cc_lut_inited = 1;
+    }
+    cc_fast_rate_acc = 0;
+    cc_fast_rate_on = 1;
 
     cc_write_block_header_common(ccAv1, refs, block_x, block_y, block_size, is_inter, refs->mode_ctx, skip);
     if (!skip) {
@@ -1188,11 +1191,8 @@ static int64_t cc_inter_eval_mode_cand_ex(
             cc_write_coeffs_txb(ccAv1, block_y, block_x, plane, 0, plane_tx_arr[plane], plane_tx_type[plane]);
     }
 
-    const int total_bits = od_ec_enc_tell(&test_w.ec);
-    rs->ec_buf = test_w.ec.buf;
-    rs->ec_storage = test_w.ec.storage;
-    ccAv1->w = real_w;
-    ccAv1->tile_ctx = real_tile_ctx;
+    cc_fast_rate_on = 0;
+    const int total_bits = (int)((cc_fast_rate_acc + 128) >> 8);
 
     return (int64_t)total_bits * rdmult + (int64_t)dist * 128;
 }
