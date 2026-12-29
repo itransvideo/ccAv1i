@@ -190,6 +190,8 @@ typedef struct {
     FRAME_CONTEXT fc_backup;
     MACROBLOCKD filter_ctx_xd;
     MACROBLOCKD mvrefs_xd;
+    MACROBLOCKD if_xd_ring[4];
+    unsigned int if_xd_idx;
     void *ec_buf;
     uint32_t ec_storage;
     CCPredCacheKey pred_key[512];
