@@ -21,6 +21,10 @@ void cc_write_filter_intra_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int
 void cc_write_selected_tx_size(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
 void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
                          int block, TX_SIZE tx_size, TX_TYPE tx_type);
+void cc_cost_coeffs_txb_direct(ccAv1_s *ccAv1, const tran_low_t *tcoeff, int eob, int ent,
+                               int plane, TX_SIZE tx_size, TX_TYPE tx_type,
+                               int is_inter, PREDICTION_MODE intra_mode,
+                               unsigned long long *rate_acc);
 int cc_updata_partition_context(const ccAv1_s *ccAv1, int mi_row,
                                 int mi_col, BLOCK_SIZE bsize) ;
 void cc_update_partition_context_part(ccAv1_s *ccAv1, int mi_row, int mi_col, BLOCK_SIZE bsize, PARTITION_TYPE partition);

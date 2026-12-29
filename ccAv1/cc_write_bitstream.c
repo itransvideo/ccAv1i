@@ -289,6 +289,138 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
     }
   }
 }
+
+static INLINE uint64_t cc_fast_sym_cost(const aom_cdf_prob *cdf, int symb) {
+  int p15 = (symb > 0) ? ((int)cdf[symb - 1] - (int)cdf[symb]) : (32768 - (int)cdf[0]);
+  if (p15 < 1) p15 = 1;
+  if (p15 > 32767) p15 = 32767;
+  return cc_rate_cost_lut[p15];
+}
+
+void cc_cost_coeffs_txb_direct(ccAv1_s *ccAv1, const tran_low_t *tcoeff, int eob, int ent,
+                               int plane, TX_SIZE tx_size, TX_TYPE tx_type,
+                               int is_inter, PREDICTION_MODE intra_mode,
+                               unsigned long long *rate_acc) {
+  const PLANE_TYPE plane_type = get_plane_type(plane);
+  const int txb_skip_ctx = ent & TXB_SKIP_CTX_MASK;
+  const TX_SIZE txs_ctx = get_txsize_entropy_ctx(tx_size);
+  FRAME_CONTEXT *ec_ctx = ccAv1->tile_ctx;
+  uint64_t acc = *rate_acc;
+  const uint64_t half_bit_cost = cc_rate_cost_lut[16384];
+
+  acc += cc_fast_sym_cost(ec_ctx->txb_skip_cdf[txs_ctx][txb_skip_ctx], eob == 0);
+  if (eob == 0) {
+    *rate_acc = acc;
+    return;
+  }
+
+  if (plane == 0) {
+    const bool reduced_tx_set = ccAv1->features.reduced_tx_set_used;
+    const TxSetType tx_set_type = av1_get_ext_tx_set_type(tx_size, is_inter, reduced_tx_set);
+    if (get_ext_tx_types(tx_size, is_inter, reduced_tx_set) > 1) {
+      const int eset = get_ext_tx_set(tx_size, is_inter, reduced_tx_set);
+      if (is_inter) {
+        acc += cc_fast_sym_cost(ec_ctx->inter_ext_tx_cdf[eset][txsize_sqr_map[tx_size]],
+                                av1_ext_tx_ind[tx_set_type][tx_type]);
+      } else {
+        acc += cc_fast_sym_cost(ec_ctx->intra_ext_tx_cdf[eset][txsize_sqr_map[tx_size]][intra_mode],
+                                av1_ext_tx_ind[tx_set_type][tx_type]);
+      }
+    }
+  }
+
+  int eob_extra;
+  const int eob_pt = av1_get_eob_pos_token(eob, &eob_extra);
+  const int eob_multi_size = txsize_log2_minus4[tx_size];
+  const TX_CLASS tx_class = tx_type_to_class[tx_type];
+  const int eob_multi_ctx = (tx_class == TX_CLASS_2D) ? 0 : 1;
+  switch (eob_multi_size) {
+    case 0:
+      acc += cc_fast_sym_cost(ec_ctx->eob_flag_cdf16[plane_type][eob_multi_ctx], eob_pt - 1);
+      break;
+    case 1:
+      acc += cc_fast_sym_cost(ec_ctx->eob_flag_cdf32[plane_type][eob_multi_ctx], eob_pt - 1);
+      break;
+    case 2:
+      acc += cc_fast_sym_cost(ec_ctx->eob_flag_cdf64[plane_type][eob_multi_ctx], eob_pt - 1);
+      break;
+    case 3:
+      acc += cc_fast_sym_cost(ec_ctx->eob_flag_cdf128[plane_type][eob_multi_ctx], eob_pt - 1);
+      break;
+    case 4:
+      acc += cc_fast_sym_cost(ec_ctx->eob_flag_cdf256[plane_type][eob_multi_ctx], eob_pt - 1);
+      break;
+    case 5:
+      acc += cc_fast_sym_cost(ec_ctx->eob_flag_cdf512[plane_type][eob_multi_ctx], eob_pt - 1);
+      break;
+    default:
+      acc += cc_fast_sym_cost(ec_ctx->eob_flag_cdf1024[plane_type][eob_multi_ctx], eob_pt - 1);
+      break;
+  }
+
+  const int eob_offset_bits = av1_eob_offset_bits[eob_pt];
+  if (eob_offset_bits > 0) {
+    const int eob_ctx = eob_pt - 3;
+    const int eob_shift = eob_offset_bits - 1;
+    const int bit = (eob_extra & (1 << eob_shift)) ? 1 : 0;
+    acc += cc_fast_sym_cost(ec_ctx->eob_extra_cdf[txs_ctx][plane_type][eob_ctx], bit);
+    if (eob_offset_bits > 1) acc += (uint64_t)(eob_offset_bits - 1) * half_bit_cost;
+  }
+
+  const int width = get_txb_wide(tx_size);
+  const int height = get_txb_high(tx_size);
+  uint8_t levels_buf[TX_PAD_2D];
+  uint8_t *const levels = set_levels(levels_buf, width);
+  av1_txb_init_levels(tcoeff, width, height, levels);
+  const SCAN_ORDER *const scan_order = get_scan(tx_size, tx_type);
+  const int16_t *const scan = scan_order->scan;
+  DECLARE_ALIGNED(16, int8_t, coeff_contexts[MAX_TX_SQUARE]);
+  av1_get_nz_map_contexts(levels, scan, eob, tx_size, tx_class, coeff_contexts);
+
+  const int bwl = get_txb_bhl(tx_size);
+  for (int c = eob - 1; c >= 0; --c) {
+    const int pos = scan[c];
+    const int coeff_ctx = coeff_contexts[pos];
+    const tran_low_t v = tcoeff[pos];
+    const tran_low_t level = abs(v);
+
+    if (c == eob - 1) {
+      acc += cc_fast_sym_cost(ec_ctx->coeff_base_eob_cdf[txs_ctx][plane_type][coeff_ctx], AOMMIN(level, 3) - 1);
+    } else {
+      acc += cc_fast_sym_cost(ec_ctx->coeff_base_cdf[txs_ctx][plane_type][coeff_ctx], AOMMIN(level, 3));
+    }
+    if (level > NUM_BASE_LEVELS) {
+      const int base_range = level - 1 - NUM_BASE_LEVELS;
+      const int br_ctx = get_br_ctx(levels, pos, bwl, tx_class);
+      aom_cdf_prob *cdf = ec_ctx->coeff_br_cdf[AOMMIN(txs_ctx, TX_32X32)][plane_type][br_ctx];
+      for (int idx = 0; idx < COEFF_BASE_RANGE; idx += BR_CDF_SIZE - 1) {
+        const int k = AOMMIN(base_range - idx, BR_CDF_SIZE - 1);
+        acc += cc_fast_sym_cost(cdf, k);
+        if (k < BR_CDF_SIZE - 1) break;
+      }
+    }
+  }
+
+  for (int c = 0; c < eob; ++c) {
+    const tran_low_t v = tcoeff[scan[c]];
+    const tran_low_t level = abs(v);
+    const int sign = (v < 0) ? 1 : 0;
+    if (level) {
+      if (c == 0) {
+        const int dc_sign_ctx = (ent >> DC_SIGN_CTX_SHIFT) & DC_SIGN_CTX_MASK;
+        acc += cc_fast_sym_cost(ec_ctx->dc_sign_cdf[plane_type][dc_sign_ctx], sign);
+      } else {
+        acc += half_bit_cost;
+      }
+      if (level > COEFF_BASE_RANGE + NUM_BASE_LEVELS) {
+        const unsigned int gl = (unsigned int)(level - COEFF_BASE_RANGE - 1 - NUM_BASE_LEVELS) + 1u;
+        const unsigned int length = 32u - (unsigned int)__builtin_clz(gl);
+        acc += (uint64_t)(2u * length - 1u) * half_bit_cost;
+      }
+    }
+  }
+  *rate_acc = acc;
+}
 int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x,
                            int block_y) {
     int has_above =0,above=0;

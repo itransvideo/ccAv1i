@@ -1349,7 +1349,6 @@ ccAv1_s *ccAv1)
     }
     else{
         cc_restore_post_snap(&post_s, ccAv1, block_x, block_y, mi_w, mi_h);
-        memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
         cc_updata_partition_context(ccAv1, (block_y)>>2,(block_x)>>2, getBsize(block_size));
 
         size = block_size;

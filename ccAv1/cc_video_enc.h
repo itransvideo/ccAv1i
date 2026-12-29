@@ -197,6 +197,8 @@ typedef struct {
     CCPredCacheKey pred_key[512];
     uint8_t pred_data[512][64 * 64];
     CCShortlistCacheEntry sl_cache[32];
+    struct macroblock_plane cand_qparams[3];
+    int cand_qparams_key;
 } CCRdoScratch;
 
 void cc_encode_free(ccAv1_s *ccAv1);

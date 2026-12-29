@@ -930,7 +930,6 @@ static void cc_write_block_header_common(ccAv1_s *ccAv1, const CCStdMvRefs *refs
         cc_write_is_inter(ccAv1, block_x, block_y, is_inter);
     if (is_inter) {
         cc_write_ref_frames(ccAv1, block_x, block_y, block_size);
-        if (refs) cc_apply_std_ref_stack(ccAv1, refs);
         cc_write_inter_mode(ccAv1, block_x, block_y, block_size, mode_ctx);
         if ((mbmi->mode == NEWMV) || have_nearmv_in_inter_mode(mbmi->mode))
             cc_write_drl_idx(ccAv1, block_x, block_y, block_size);
@@ -1004,8 +1003,12 @@ static void cc_compute_std_mv_refs(ccAv1_s *ccAv1, int block_x, int block_y,
     mbmi->ref_frame[0] = ref_frame0;
     mbmi->ref_frame[1] = NONE_FRAME;
 
-    memset(out, 0, sizeof(*out));
     const MV_REFERENCE_FRAME rf = av1_ref_frame_type(mbmi->ref_frame);
+    memset(out->ref_mv_count, 0, sizeof(out->ref_mv_count));
+    memset(out->ref_mv_stack[rf], 0, sizeof(out->ref_mv_stack[rf]));
+    memset(out->ref_mv_weight[rf], 0, sizeof(out->ref_mv_weight[rf]));
+    memset(out->ref_mvs, 0, sizeof(out->ref_mvs));
+    memset(out->inter_mode_ctx, 0, sizeof(out->inter_mode_ctx));
     out->rf = rf;
     out->ref_frame0 = ref_frame0;
     av1_find_mv_refs(s_cm, xd, mbmi, rf, out->ref_mv_count, out->ref_mv_stack,
@@ -1061,7 +1064,6 @@ static int64_t cc_inter_eval_mode_cand_ex(
     const int bw = tx_size_wide[luma_tx_size] >> 2;
     const int bh = tx_size_high[luma_tx_size] >> 2;
     const int sel_f = (interp_filter_sel >= 0 && interp_filter_sel < SWITCHABLE_FILTERS) ? interp_filter_sel : EIGHTTAP_REGULAR;
-    const int sbcounter = ccAv1->pccAv1_SB->sb_y * ccAv1->SB_width + ccAv1->pccAv1_SB->sb_x;
     const TX_SIZE plane_tx_arr[3] = {luma_tx_size, uv_tx_size, uv_tx_size};
     ccAv1_frame_s *ref_img = cc_ref_img_for(ccAv1, refs->ref_frame0);
 
@@ -1084,8 +1086,13 @@ static int64_t cc_inter_eval_mode_cand_ex(
     int skip = 1;
     uint64_t dist = 0;
     MB_MODE_INFO *blk_mbmi = ccAv1->mi_grid_base[(block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride];
-    struct macroblock_plane qparams[3];
-    cc_set_q_index(&(ccAv1->enc_quant_dequant_params), blk_mbmi->current_qindex, qparams);
+    CCRdoScratch *qrs = (CCRdoScratch *)ccAv1->rdo_scratch;
+    const int qkey = blk_mbmi->current_qindex + 1;
+    if (qrs->cand_qparams_key != qkey) {
+        cc_set_q_index(&(ccAv1->enc_quant_dequant_params), blk_mbmi->current_qindex, qrs->cand_qparams);
+        qrs->cand_qparams_key = qkey;
+    }
+    struct macroblock_plane *qparams = qrs->cand_qparams;
 
     for (int plane = 0; plane < 3; ++plane) {
         TX_SIZE this_tx = plane_tx_arr[plane];
@@ -1116,14 +1123,12 @@ static int64_t cc_inter_eval_mode_cand_ex(
                                     pblock, stride, pred_tmp, w, 0, 0, plane);
         }
 
-        memcpy(recon_tmp, pred_p, (size_t)(w * h));
-
         if (force_skip) {
             dist += (uint64_t)aom_sse(src, src_stride, pred_p, w, w, h);
             eob[plane] = 0;
-            memset(qcoeff[plane], 0, sizeof(tran_low_t) * (size_t)(w * h));
             continue;
         }
+        memcpy(recon_tmp, pred_p, (size_t)(w * h));
 
         int16_t src_diff[4096];
         av1_subtract_block((BitDepthInfo){8, 0}, h, w, src_diff, 64, src, src_stride, pred_p, w);
@@ -1169,16 +1174,9 @@ static int64_t cc_inter_eval_mode_cand_ex(
     }
 
     if (force_skip) skip = 1;
-    cc_inter_set_cells_full(ccAv1, block_x, block_y, bw, bh, bsize, luma_tx_size,
-                            is_inter, mode, uv_mode, ref_mv_idx, mv, skip, refs->ref_frame0);
-    cc_apply_std_ref_stack(ccAv1, refs);
-    for (int plane = 0; plane < 3; ++plane) {
-        const int pixel_offset = ccAv1->pccAv1_SB->pixel_offset[plane];
-        tran_low_t *coeff = ccAv1->coeff_buffer_base[sbcounter].tcoeff[plane] + pixel_offset;
-        memcpy(coeff, qcoeff[plane], sizeof(tran_low_t) * tx_size_wide[plane_tx_arr[plane]] * tx_size_high[plane_tx_arr[plane]]);
-        ccAv1->coeff_buffer_base[sbcounter].eobs[plane][pixel_offset / 16] = eob[plane];
-        ccAv1->coeff_buffer_base[sbcounter].entropy_ctx[plane][pixel_offset / 16] = ent[plane];
-    }
+    for (int j = 0; j < bh; ++j)
+        for (int i = 0; i < bw; ++i)
+            ccAv1->mi_grid_base[(block_x >> 2) + i + ((block_y >> 2) + j) * ccAv1->mi_grid_base_stride]->skip_txfm = (int8_t)skip;
 
     if (tx_type_override >= 0 && eob[0] == 0) return INT64_MAX / 4;
 
@@ -1195,13 +1193,15 @@ static int64_t cc_inter_eval_mode_cand_ex(
     cc_fast_rate_on = 1;
 
     cc_write_block_header_common(ccAv1, refs, block_x, block_y, block_size, is_inter, refs->mode_ctx, skip);
+    unsigned long long racc = cc_fast_rate_acc;
+    cc_fast_rate_on = 0;
     if (!skip) {
         for (int plane = 0; plane < 3; ++plane)
-            cc_write_coeffs_txb(ccAv1, block_y, block_x, plane, 0, plane_tx_arr[plane], plane_tx_type[plane]);
+            cc_cost_coeffs_txb_direct(ccAv1, qcoeff[plane], eob[plane], ent[plane],
+                                      plane, plane_tx_arr[plane], plane_tx_type[plane],
+                                      is_inter, mode, &racc);
     }
-
-    cc_fast_rate_on = 0;
-    const int total_bits = (int)((cc_fast_rate_acc + 128) >> 8);
+    const int total_bits = (int)((racc + 128) >> 8);
 
     return (int64_t)total_bits * rdmult + (int64_t)dist * 128;
 }
@@ -1493,7 +1493,6 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     const int bw = tx_size_wide[luma_tx_size] >> 2;
     const int bh = tx_size_high[luma_tx_size] >> 2;
     CCStdMvRefs std_l;
-    memset(&std_l, 0, sizeof(std_l));
     cc_inter_set_cells(ccAv1, block_x, block_y, bw, bh, bsize, luma_tx_size,
                        NEWMV, 0, searched_l, 1, LAST_FRAME);
     cc_compute_std_mv_refs(ccAv1, block_x, block_y, bsize, LAST_FRAME, &std_l);
@@ -1553,7 +1552,6 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     best_refs = &std_l;
 
     CCStdMvRefs std_g;
-    memset(&std_g, 0, sizeof(std_g));
     cc_inter_set_cells(ccAv1, block_x, block_y, bw, bh, bsize, luma_tx_size,
                        NEWMV, 0, searched_l, 1, GOLDEN_FRAME);
     cc_compute_std_mv_refs(ccAv1, block_x, block_y, bsize, GOLDEN_FRAME, &std_g);
@@ -1901,7 +1899,6 @@ int inter_prediction(
             TX_TYPE chosen_intra_tx = DCT_DCT;
             int chosen_filter = EIGHTTAP_REGULAR;
             CCStdMvRefs block_std_refs;
-            memset(&block_std_refs, 0, sizeof(block_std_refs));
             MV_REFERENCE_FRAME chosen_ref_frame = LAST_FRAME;
             PALETTE_MODE_INFO palette_mode_info_t={0};
             
