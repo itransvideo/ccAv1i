@@ -76,8 +76,8 @@ void cc_update_partition_context_part(ccAv1_s *ccAv1, int mi_row, int mi_col,
     PARTITION_CONTEXT *left_ctx = ccAv1->left_partition_context + (mi_row & MAX_MIB_MASK);
     const int bw = mi_size_wide[bsize];
     const int bh = mi_size_high[bsize];
-    memset(above_ctx, partition_context_lookup[subsize].above, bw);
-    memset(left_ctx, partition_context_lookup[subsize].left, bh);
+    for (int i = 0; i < bw; ++i) above_ctx[i] = (PARTITION_CONTEXT)partition_context_lookup[subsize].above;
+    for (int i = 0; i < bh; ++i) left_ctx[i] = (PARTITION_CONTEXT)partition_context_lookup[subsize].left;
 }
 
 int cc_updata_partition_context(const ccAv1_s *ccAv1, int mi_row,
@@ -89,8 +89,8 @@ int cc_updata_partition_context(const ccAv1_s *ccAv1, int mi_row,
     BLOCK_SIZE subsize = get_partition_subsize(bsize, PARTITION_NONE);
     const int bw = mi_size_wide[bsize];
     const int bh = mi_size_high[bsize];
-    memset((void*)above_ctx, partition_context_lookup[subsize].above, bw);
-    memset((void*)left_ctx, partition_context_lookup[subsize].left, bh);
+    for (int i = 0; i < bw; ++i) ((PARTITION_CONTEXT *)above_ctx)[i] = (PARTITION_CONTEXT)partition_context_lookup[subsize].above;
+    for (int i = 0; i < bh; ++i) ((PARTITION_CONTEXT *)left_ctx)[i] = (PARTITION_CONTEXT)partition_context_lookup[subsize].left;
     
     return 0;
 }

@@ -175,6 +175,14 @@ typedef struct {
 } CCPredCacheKey;
 
 typedef struct {
+    int block_x, block_y, w, h;
+    int rf, mv_row, mv_col, sel_filter, n_out;
+    int64_t rdmult;
+    const void *ref_img;
+    TX_TYPE out_t[3];
+} CCShortlistCacheEntry;
+
+typedef struct {
     tran_low_t qcoeff[3][4096];
     tran_low_t dqcoeff[3][4096];
     tran_low_t pre_qcoeff[3][4096];
@@ -182,9 +190,9 @@ typedef struct {
     FRAME_CONTEXT fc_backup;
     void *ec_buf;
     uint32_t ec_storage;
-    unsigned int pred_cache_wr;
-    CCPredCacheKey pred_key[128];
-    uint8_t pred_data[128][64 * 64];
+    CCPredCacheKey pred_key[512];
+    uint8_t pred_data[512][64 * 64];
+    CCShortlistCacheEntry sl_cache[32];
 } CCRdoScratch;
 
 void cc_encode_free(ccAv1_s *ccAv1);

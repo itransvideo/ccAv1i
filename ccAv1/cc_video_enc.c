@@ -263,8 +263,8 @@ int cc_encode_frame(
     ccAv1->tile_ctx = ccAv1->fc;
     if (ccAv1->rdo_scratch) {
         CCRdoScratch *rs_init = (CCRdoScratch *)ccAv1->rdo_scratch;
-        rs_init->pred_cache_wr = 0;
-        for (int i = 0; i < 128; ++i) rs_init->pred_key[i].ref_img = NULL;
+        for (int i = 0; i < 512; ++i) rs_init->pred_key[i].ref_img = NULL;
+        for (int i = 0; i < 32; ++i) rs_init->sl_cache[i].ref_img = NULL;
     }
 
     if (ccAv1->w == NULL) ccAv1->w = (aom_writer *)aom_calloc(1, sizeof(aom_writer));

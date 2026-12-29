@@ -21,6 +21,15 @@
 /* Sum the difference between every corresponding element of the buffers. */
 unsigned int sad(const uint8_t *a, int a_stride, const uint8_t *b,
                                int b_stride, int width, int height) {
+  if (width == height) {
+    switch (width) {
+      case 8: return aom_sad8x8(a, a_stride, b, b_stride);
+      case 16: return aom_sad16x16(a, a_stride, b, b_stride);
+      case 32: return aom_sad32x32(a, a_stride, b, b_stride);
+      case 64: return aom_sad64x64(a, a_stride, b, b_stride);
+      default: break;
+    }
+  }
   int y, x;
   unsigned int sad = 0;
 

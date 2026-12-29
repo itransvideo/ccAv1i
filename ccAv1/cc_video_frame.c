@@ -1193,7 +1193,7 @@ int block_y,
 int block_size,
 ccAv1_s *ccAv1)
 {
-    
+
     const uint32_t start_tell = od_ec_enc_tell(&ccAv1->w->ec);
     int none_split_bits,split_bits;
     uint64_t none_split_ssd,split_ssd;
@@ -1202,9 +1202,11 @@ ccAv1_s *ccAv1)
     ENTROPY_CONTEXT left_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE], top_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE];
     TXFM_CONTEXT left_txfm_context_buffer[MAX_MIB_SIZE],top_txfm_context_buffer[MAX_MIB_SIZE];
     MB_MODE_INFO mi_grid_base_mb[16][16];
+    const int mi_x0 = block_x >> 2, mi_y0 = block_y >> 2;
+    const int mi_w = block_size >> 2, mi_h = block_size >> 2;
     int x_pos_mb=(block_x>>6)*16;
-    int p4x4=(block_x>>6)*16+(block_y>>6)*16*ccAv1->mi_grid_base_stride;
-    
+    int p4x4=mi_x0+mi_y0*ccAv1->mi_grid_base_stride;
+
 
     // save current context
     od_ec_enc dst;
@@ -1214,27 +1216,28 @@ ccAv1_s *ccAv1)
     cc_copy_context(left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,
         ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,32);
     cc_copy_context(top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer, &ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb],16);
-    for(int j=0;j<16;j++)
-        for(int i=0;i<16;i++){
+    for(int j=0;j<mi_h;j++)
+        for(int i=0;i<mi_w;i++){
             int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO)); }
+            if ((mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO)); }
         }
-    
-    
+
+
+
 //    cc_write_partition(ccAv1,PARTITION_NONE,block_x,block_y,getBsize(block_size));
     cc_encode_block(block_x,block_y,block_size,ccAv1);
     none_split_ssd = cc_encode_calc_ssd(block_x,block_y,block_size,ccAv1);
     none_split_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
-    
+
     // restore current context
     od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
     memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
     cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
     cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
-    for(int j=0;j<16;j++)
-        for(int i=0;i<16;i++){
+    for(int j=0;j<mi_h;j++)
+        for(int i=0;i<mi_w;i++){
             int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
+            if ((mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
         }
 
     block_size>>=1;
@@ -1253,7 +1256,7 @@ ccAv1_s *ccAv1)
     block_size<<=1;
     split_ssd = cc_encode_calc_ssd(block_x,block_y,block_size,ccAv1);
     split_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
-    
+
 
 
     const int q = av1_dc_quant_QTX(ccAv1->quant_params.base_qindex, 0, 8);
@@ -1261,7 +1264,7 @@ ccAv1_s *ccAv1)
     const double rdmult = 0.06 * (double)q * (double)q * mult;
     none_split_rd = (int64_t)((double)none_split_bits * rdmult + (double)none_split_ssd * 128.0);
     split_rd = (int64_t)((double)split_bits * rdmult + (double)split_ssd * 128.0);
-    
+
     int size;
     if(split_rd<none_split_rd){
         size = (block_size>>1);
@@ -1279,10 +1282,10 @@ ccAv1_s *ccAv1)
         memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
         cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
         cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
-        for(int j=0;j<16;j++)
-            for(int i=0;i<16;i++){
+        for(int j=0;j<mi_h;j++)
+            for(int i=0;i<mi_w;i++){
                 int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-                if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
+                if ((mi_x0 + i) < ccAv1->mi_width && (mi_y0 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
             }
 
 //        cc_write_partition(ccAv1,PARTITION_NONE,block_x,block_y,getBsize(block_size));
