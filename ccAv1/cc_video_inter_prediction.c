@@ -1471,6 +1471,7 @@ static uint64_t cc_mvref_luma_ssd(ccAv1_s *ccAv1, MV_REFERENCE_FRAME rf, int blo
     return (uint64_t)aom_sse(src, sst, pred, block_size, block_size, block_size);
 }
 
+
 static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
                                    int block_size, MV *best_mv_out,
                                    PREDICTION_MODE *best_mode_out,
@@ -1486,9 +1487,26 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     PREDICTION_MODE search_mode = NEWMV;
     int8_t skip_tmp = 0;
     int8_t search_ref_idx = 0;
+    MV sms_seed = {0, 0};
+    const MV *seed_p = NULL;
+    {
+        CCRdoScratch *srs = (CCRdoScratch *)ccAv1->rdo_scratch;
+        unsigned int hsh = (unsigned int)((block_x * 2654435761u) ^ (block_y * 2246822519u) ^ ((unsigned int)block_size * 3266489917u));
+        int slot = (hsh >> 8) & 255;
+        for (int k = 0; k < 4; ++k) {
+            int idx = (slot + k) & 255;
+            if (srs->sms_me_cache[idx].valid && srs->sms_me_cache[idx].block_x == block_x &&
+                srs->sms_me_cache[idx].block_y == block_y && srs->sms_me_cache[idx].bs == block_size) {
+                sms_seed.row = (int16_t)srs->sms_me_cache[idx].mv_row;
+                sms_seed.col = (int16_t)srs->sms_me_cache[idx].mv_col;
+                seed_p = &sms_seed;
+                break;
+            }
+        }
+    }
     findPredictMode(ccAv1, block_x, block_y, block_size, &searched_l,
                     &search_mode, &skip_tmp, &search_ref_idx,
-                    cc_ref_img_for(ccAv1, LAST_FRAME), NULL);
+                    cc_ref_img_for(ccAv1, LAST_FRAME), seed_p);
 
     BLOCK_SIZE bsize = subsize_lookup[0][(int)(log2(block_size >> 2))];
     const TX_SIZE luma_tx_size = AOMMIN(TX_64X64, max_txsize_lookup[bsize]);
@@ -1840,10 +1858,11 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
 
 typedef struct {
     unsigned int sse, var;
+    int mv_row, mv_col;
 } CCSmsFeatVal;
 
 static CCSmsFeatVal cc_sms_me_compute(ccAv1_s *ccAv1, int block_x, int block_y, int bs) {
-    CCSmsFeatVal out = {0, 0};
+    CCSmsFeatVal out = {0, 0, 0, 0};
     ccAv1_frame_s *ref_img = cc_ref_img_for(ccAv1, LAST_FRAME);
     const int src_stride = ccAv1->pCur_frame->stride[0];
     const uint8_t *src = ccAv1->pCur_frame->frame[0] + block_y * src_stride + block_x;
@@ -1897,15 +1916,6 @@ static CCSmsFeatVal cc_sms_me_compute(ccAv1_s *ccAv1, int block_x, int block_y, 
         }
         if (mv8.row == center.row && mv8.col == center.col) break;
     }
-    for (int pass = 0; pass < 2; ++pass) {
-        MV center = mv8;
-        for (int d = 0; d < 4; ++d) {
-            MV cand = {(int16_t)(center.row + (s_off[d].row >> 1)), (int16_t)(center.col + (s_off[d].col >> 1))};
-            uint64_t e = cc_subpel_y_ssd(ccAv1, block_x, block_y, bs, cand, best_err, &sub_ipp);
-            if (e < best_err) { best_err = e; mv8 = cand; cc_clamp_mv_ref(&mv8, ccAv1, block_x, block_y, bs); }
-        }
-        if (mv8.row == center.row && mv8.col == center.col) break;
-    }
 
     const uint8_t *pred = cc_get_plane_pred_cached(ccAv1, ref_img, block_x, block_y, bs, bs, mv8, EIGHTTAP_REGULAR, 0);
     const uint32_t sse = aom_sse(src, src_stride, pred, bs, bs, bs);
@@ -1915,6 +1925,7 @@ static CCSmsFeatVal cc_sms_me_compute(ccAv1_s *ccAv1, int block_x, int block_y, 
     }
     out.sse = sse;
     out.var = sse - (uint32_t)(((uint64_t)(rsum * rsum)) / (uint32_t)(bs * bs));
+    out.mv_row = mv8.row; out.mv_col = mv8.col;
     return out;
 }
 
@@ -1929,7 +1940,7 @@ static CCSmsFeatVal cc_sms_me_get(ccAv1_s *ccAv1, int block_x, int block_y, int 
         int idx = (slot + k) & 255;
         if (rs->sms_me_cache[idx].valid && rs->sms_me_cache[idx].block_x == block_x &&
             rs->sms_me_cache[idx].block_y == block_y && rs->sms_me_cache[idx].bs == bs) {
-            CCSmsFeatVal r = {rs->sms_me_cache[idx].sse, rs->sms_me_cache[idx].var};
+            CCSmsFeatVal r = {rs->sms_me_cache[idx].sse, rs->sms_me_cache[idx].var, rs->sms_me_cache[idx].mv_row, rs->sms_me_cache[idx].mv_col};
             return r;
         }
     }
@@ -1945,6 +1956,8 @@ static CCSmsFeatVal cc_sms_me_get(ccAv1_s *ccAv1, int block_x, int block_y, int 
     rs->sms_me_cache[ins].bs = bs;
     rs->sms_me_cache[ins].sse = r.sse;
     rs->sms_me_cache[ins].var = r.var;
+    rs->sms_me_cache[ins].mv_row = r.mv_row;
+    rs->sms_me_cache[ins].mv_col = r.mv_col;
     return r;
 }
 

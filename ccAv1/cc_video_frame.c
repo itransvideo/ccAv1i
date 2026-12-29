@@ -1351,11 +1351,17 @@ ccAv1_s *ccAv1)
             }
     }
 
+    const int q = av1_dc_quant_QTX(ccAv1->quant_params.base_qindex, 0, 8);
+    const double mult = (ccAv1->current_frame.frame_type == KEY_FRAME) ? (3.3 + 0.0015 * q) : (3.2 + 0.0015 * q);
+    const double rdmult = 0.06 * (double)q * (double)q * mult;
+    none_split_rd = (int64_t)((double)none_split_bits * rdmult + (double)none_split_ssd * 128.0);
+
+    int split_aborted = 0;
     block_size>>=1;
     if (!do_prune) {
-        for(int j=0;j<2;j++){
+        uint64_t part_ssd = 0;
+        for(int j=0;j<2 && !split_aborted;j++){
             for(int i=0;i<2;i++){
-
                 if(block_size>8){
                     try_encode_for_partition_search(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
                 }
@@ -1363,20 +1369,25 @@ ccAv1_s *ccAv1)
                     cc_encode_block(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
                     cc_updata_partition_context(ccAv1, (block_y+j*block_size)>>2,(block_x+i*block_size)>>2, getBsize(block_size));
                 }
+                if (!ml_skip_none) {
+                    part_ssd += cc_encode_calc_ssd(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
+                    const int part_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
+                    const int64_t part_rd = (int64_t)((double)part_bits * rdmult + (double)part_ssd * 128.0);
+                    if (part_rd >= none_split_rd) { split_aborted = 1; break; }
+                }
             }
         }
     }
     block_size<<=1;
-    split_ssd = cc_encode_calc_ssd(block_x,block_y,block_size,ccAv1);
-    split_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
-
-
-
-    const int q = av1_dc_quant_QTX(ccAv1->quant_params.base_qindex, 0, 8);
-    const double mult = (ccAv1->current_frame.frame_type == KEY_FRAME) ? (3.3 + 0.0015 * q) : (3.2 + 0.0015 * q);
-    const double rdmult = 0.06 * (double)q * (double)q * mult;
-    none_split_rd = (int64_t)((double)none_split_bits * rdmult + (double)none_split_ssd * 128.0);
-    split_rd = (int64_t)((double)split_bits * rdmult + (double)split_ssd * 128.0);
+    if (split_aborted) {
+        split_ssd = 0;
+        split_bits = 0;
+        split_rd = INT64_MAX;
+    } else {
+        split_ssd = cc_encode_calc_ssd(block_x,block_y,block_size,ccAv1);
+        split_bits = (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
+        split_rd = (int64_t)((double)split_bits * rdmult + (double)split_ssd * 128.0);
+    }
     if (do_prune) split_rd = INT64_MAX;
     if (ml_skip_none) none_split_rd = INT64_MAX;
 

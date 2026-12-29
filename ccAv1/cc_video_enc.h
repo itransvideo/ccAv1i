@@ -216,6 +216,7 @@ typedef struct {
     struct {
         int valid, block_x, block_y, bs;
         unsigned int sse, var;
+        int mv_row, mv_col;
     } sms_me_cache[256];
     uint8_t eval_pred_tmp[64 * 64];
     uint8_t eval_recon_tmp[64 * 64];

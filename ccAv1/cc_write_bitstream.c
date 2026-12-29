@@ -390,37 +390,31 @@ void cc_cost_coeffs_txb_direct(ccAv1_s *ccAv1, const tran_low_t *tcoeff, int eob
   av1_get_nz_map_contexts(levels, scan, eob, tx_size, tx_class, coeff_contexts);
 
   const int bwl = get_txb_bhl(tx_size);
+  const int dc_sign_ctx_ent = (ent >> DC_SIGN_CTX_SHIFT) & DC_SIGN_CTX_MASK;
+  const int txs_br = AOMMIN(txs_ctx, TX_32X32);
   for (int c = eob - 1; c >= 0; --c) {
     const int pos = scan[c];
-    const int coeff_ctx = coeff_contexts[pos];
     const tran_low_t v = tcoeff[pos];
     const tran_low_t level = abs(v);
 
     if (c == eob - 1) {
-      acc += cc_fast_sym_cost(ec_ctx->coeff_base_eob_cdf[txs_ctx][plane_type][coeff_ctx], AOMMIN(level, 3) - 1);
+      acc += cc_fast_sym_cost(ec_ctx->coeff_base_eob_cdf[txs_ctx][plane_type][coeff_contexts[pos]], AOMMIN(level, 3) - 1);
     } else {
-      acc += cc_fast_sym_cost(ec_ctx->coeff_base_cdf[txs_ctx][plane_type][coeff_ctx], AOMMIN(level, 3));
+      acc += cc_fast_sym_cost(ec_ctx->coeff_base_cdf[txs_ctx][plane_type][coeff_contexts[pos]], AOMMIN(level, 3));
     }
     if (level > NUM_BASE_LEVELS) {
       const int base_range = level - 1 - NUM_BASE_LEVELS;
       const int br_ctx = get_br_ctx(levels, pos, bwl, tx_class);
-      aom_cdf_prob *cdf = ec_ctx->coeff_br_cdf[AOMMIN(txs_ctx, TX_32X32)][plane_type][br_ctx];
+      aom_cdf_prob *cdf = ec_ctx->coeff_br_cdf[txs_br][plane_type][br_ctx];
       for (int idx = 0; idx < COEFF_BASE_RANGE; idx += BR_CDF_SIZE - 1) {
         const int k = AOMMIN(base_range - idx, BR_CDF_SIZE - 1);
         acc += cc_fast_sym_cost(cdf, k);
         if (k < BR_CDF_SIZE - 1) break;
       }
     }
-  }
-
-  for (int c = 0; c < eob; ++c) {
-    const tran_low_t v = tcoeff[scan[c]];
-    const tran_low_t level = abs(v);
-    const int sign = (v < 0) ? 1 : 0;
     if (level) {
       if (c == 0) {
-        const int dc_sign_ctx = (ent >> DC_SIGN_CTX_SHIFT) & DC_SIGN_CTX_MASK;
-        acc += cc_fast_sym_cost(ec_ctx->dc_sign_cdf[plane_type][dc_sign_ctx], sign);
+        acc += cc_fast_sym_cost(ec_ctx->dc_sign_cdf[plane_type][dc_sign_ctx_ent], (v < 0) ? 1 : 0);
       } else {
         acc += half_bit_cost;
       }
