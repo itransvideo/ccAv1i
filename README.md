@@ -37,6 +37,8 @@ On success, the script prints a JSON object with `"ok": true` and the binary pat
 <repo>/build/xcode/sym/Release/ccAv1i
 ```
 
+Release builds enable linker dead-code stripping (`DEAD_CODE_STRIPPING = YES`), keeping the linked executable around 1 MB with no dead library modules.
+
 The build output directory defaults to `<repo>/build/xcode` (note that macOS case-insensitive filesystems may display this as `Build/`; it is ignored by `.gitignore`). To place build products elsewhere:
 
 ```bash
@@ -203,9 +205,10 @@ It caches reference suites by binary SHA256 and parameters under `build/compress
 | `ccAv1/` | ccAv1i encoder core (rate control, mode/partition search, prediction, transform/quant wiring, bitstream and IVF muxing, CLI) |
 | `av1/` | Bundled libaom encoder/common sources, headers, config headers (`av1/config/`) and runtime CPU feature dispatch |
 | `common/` | libaom common utility sources (`args.c`, `ivfenc.c`, etc.) |
-| `third_party/fastfeat`, `third_party/vector` | Bundled libaom third-party support code (each with its own `LICENSE` and `README.libaom`) |
+| `third_party/vector/vector.h` | Single libaom third-party header still referenced via `encoder.h` type definitions (with `LICENSE` / `README.libaom`); all other unused `third_party` sources removed |
 | `av1/dotprod_kernels/` | 6 ARM NEON dotprod kernels plus `v315_inc/` self-contained headers (see `UPSTREAM.md` and `av1/dotprod_kernels/README.md`) |
 | `tests/scripts/build_ext.py` | Standalone Xcode Release/Debug build wrapper |
+| `tools/legacy/` | Archived pre-refactor Python comparison scripts (`bd_comp.py`, `bdrate.py`, `ccAv1_valid*.py`); historical reference only, not part of product gates |
 | `tests/scripts/regression_boundaries.py` | Boundary, bit-exact recon, negative-CLI regression gate |
 | `tests/bench/cbr_eval.py`, `compression_eval.py` | CBR and compression/BD evaluators |
 | `ccAv1i.xcodeproj/` | Xcode project (`ccAv1i` scheme) |
@@ -214,5 +217,5 @@ It caches reference suites by binary SHA256 and parameters under `build/compress
 ## License and upstream provenance
 
 - Licensed under the **BSD 2-Clause License** (`LICENSE`), with the **Alliance for Open Media Patent License 1.0** (`PATENTS`).
-- ccAv1i incorporates and derives code from **libaom** (`https://aomedia.googlesource.com/aom`) and bundles `third_party/fastfeat` and `third_party/vector` from libaom.
+- ccAv1i incorporates and derives code from **libaom** (`https://aomedia.googlesource.com/aom`) and retains the bundled `third_party/vector/vector.h` header from libaom.
 - See `UPSTREAM.md` for exact upstream snapshot provenance and `THIRD_PARTY_NOTICES.md` for redistribution compliance notes (including binary distributions reproducing `LICENSE` and accompanying `PATENTS`).

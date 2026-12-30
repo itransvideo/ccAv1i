@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-ccAv1i incorporates and derives code from **libaom** (Alliance for Open Media AV1 reference implementation), including the source trees under `av1/`, portions of `common/`, algorithm/data structures adapted in `ccAv1/`, `third_party/fastfeat` and `third_party/vector`, and the ARM NEON dotprod kernels and their matching headers in `av1/dotprod_kernels/` (including `av1/dotprod_kernels/v315_inc/`). Upstream snapshot details are documented in `UPSTREAM.md`.
+ccAv1i incorporates and derives code from **libaom** (Alliance for Open Media AV1 reference implementation), including the source trees under `av1/`, portions of `common/`, algorithm/data structures adapted in `ccAv1/`, the bundled `third_party/vector/vector.h` header from `third_party/vector`, and the ARM NEON dotprod kernels and their matching headers in `av1/dotprod_kernels/` (including `av1/dotprod_kernels/v315_inc/`). Upstream snapshot details are documented in `UPSTREAM.md`.
 
 ## libaom
 

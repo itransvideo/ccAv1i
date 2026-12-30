@@ -9,7 +9,7 @@ ccAv1i incorporates and derives from **libaom** (`https://aomedia.googlesource.c
 - `av1/` contains a bundled libaom source tree snapshot (encoder, common, DSP, and config headers under `av1/config/`). The recorded base version header (`av1/config/aom_version.h`) reports `3.6.0-326-g62e512207`, with subsequent local encoder modifications and selected updates from newer libaom snapshots.
 - `common/` contains libaom utility sources (e.g. `args.c`, `ivfenc.c`) used by the standalone encoder executable.
 - `ccAv1/` is the custom ccAv1i encoder core, which also reuses or adapts libaom data structures, headers and algorithm implementations (original copyright/license headers are retained where applicable).
-- `third_party/fastfeat` and `third_party/vector` are copied from libaom's `third_party/` and keep their original `LICENSE` and `README.libaom` files.
+- `third_party/vector/vector.h` (plus its `LICENSE` and `README.libaom`) is retained because it is included in type definitions pulled in by `av1/encoder/encoder.h`. Unused libaom encoder/decoder sources, x86 SIMD/assembly files, CMake templates and the unused `third_party/fastfeat` sources were removed so the tree contains only sources/headers used by the build.
 
 Unlike upstream's CMake build, ccAv1i is compiled via `ccAv1i.xcodeproj`. Pre-generated configuration/RTCD headers in `av1/config/` and macro mappings in the project's headers wire the build to the pre-generated and dotprod kernel symbols used by the target.
 
