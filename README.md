@@ -127,6 +127,79 @@ ffplay -f rawvideo -pix_fmt yuv420p -s 640x480 decoded_aom.yuv
 
 When `--recon=rec.yuv` is passed, `rec.yuv` is byte-identical to the YUV decoded by both `aomdec` and `dav1d` (checked by the regression and CBR test gates).
 
+## Library API and static library
+
+In addition to the `ccAv1i` command-line tool, the encoder core exposes a small C API with an opaque handle and per-instance state (no shared mutable search/rate-control globals between handles).
+
+- Public header: `ccav1i.h` (repository root).
+- Implementation: `ccAv1/ccav1i.c`; CLI frontend is separate in `ccAv1/cli.c`.
+
+### Build the static library
+
+From the repository root:
+
+```bash
+python3 tests/scripts/build_lib.py
+```
+
+This runs a Release build (pass `--no-build` to reuse an existing Release build) and produces:
+
+```text
+<repo>/build/lib/libccav1i.a
+```
+
+The archive contains all encoder objects except the CLI `main` (`cli.o`).
+
+### Minimal C usage
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include "ccav1i.h"
+
+int main(void) {
+    ccav1_config cfg;
+    ccav1_config_init_default(&cfg, 640, 480);  /* defaults: 30/1 fps, kf 100, default preset, CQ 32 */
+    cfg.preset = CCAV1_PRESET_FAST;              /* CCAV1_PRESET_FAST / CCAV1_PRESET_DEFAULT / CCAV1_PRESET_SLOW */
+    /* For CBR instead of CQ:
+       cfg.rate_mode = CCAV1_RATE_CBR; cfg.target_bitrate_kbps = 800; */
+
+    char err[256];
+    ccav1_encoder *enc = ccav1_encoder_create(&cfg, err, sizeof(err));
+    if (!enc) { fprintf(stderr, "%s\n", err); return 1; }
+
+    size_t fsz = (size_t)cfg.width * cfg.height * 3 / 2;  /* 8-bit I420 (yuv420p) frame */
+    uint8_t *yuv = (uint8_t *)malloc(fsz);                /* fill yuv with one input frame */
+    ccav1_packet pkt;
+    if (ccav1_encode_frame(enc, yuv, fsz, &pkt) == 0) {
+        /* pkt.data / pkt.size hold this frame's AV1 OBU payload (write into IVF/OBU muxer).
+           pkt.is_keyframe and pkt.frame_index describe the frame. */
+    }
+
+    ccav1_encoder_destroy(enc);
+    free(yuv);
+    return 0;
+}
+```
+
+Compile and link against `libccav1i.a` on macOS (linker dead-strip is required so unused helper bodies inside archive members are discarded):
+
+```bash
+clang -O2 -I. my_app.c build/lib/libccav1i.a -Wl,-dead_strip -lm -o my_app
+```
+
+Each `ccav1_packet.data` buffer is owned by the handle and remains valid until the next `ccav1_encode_frame()` or `ccav1_encoder_destroy()` call on that same handle. Reconstructed YUV from the most recent frame is available via `ccav1_get_recon_plane()`.
+
+### API, static-library and multi-instance test
+
+```bash
+python3 tests/scripts/test_public_api.py
+```
+
+This self-contained script builds the static library, generates synthetic inputs in a temporary directory, and verifies:
+- two encoder handles with different presets/rate modes encoded **interleaved in one process** produce byte-identical packets to encoding each handle solo;
+- `aomdec` and `dav1d` decode the API-produced IVF byte-identically to the reconstructed YUV obtained via `ccav1_get_recon_plane()` (`strict3`).
+
 ## Presets and reference performance
 
 | Preset | CLI | Legacy alias | Positioning |
@@ -170,6 +243,14 @@ python3 tests/bench/cbr_eval.py --workers=2
 - Checks IVF integrity and frame count, `aomdec`/`dav1d` decode, byte-exact recon agreement, container bitrate error within **±10%**, and ffmpeg PSNR frame-to-frame max step <= **15.0 dB**.
 - If the standard benchmark YUV clips (`tacomanarrows_640_480_30.yuv`, `kirland_640_480_30.yuv`, `thaloundeskmtg_640_480_30.yuv`, `input.yuv` [384x256], `BasketballPass1.yuv` [384x256]) are found, it uses them. Otherwise it automatically generates deterministic, natural-spectrum synthetic clips and still runs all 15 points against the **same thresholds**.
 
+### 3. Public API / static library test
+
+```bash
+python3 tests/scripts/test_public_api.py
+```
+
+Checks public C API multi-instance isolation and decoder/recon byte-exactness using synthetic YUVs (needs `aomdec` and `dav1d`).
+
 ### External tool and test stream resolution
 
 Decoders and `ffmpeg` are located in this order:
@@ -183,7 +264,7 @@ If a required tool cannot be found, the script exits non-zero with a clear messa
 
 For standard YUV test clips, `load_real_clips` searches `--streams-dir DIR` (if given), else `CCAV1_STREAMS_DIR` (if set), else `<repo>/streams` and `<repo>/../../streams` (i.e. two directories above the repository root).
 
-### 3. Optional BD-PSNR / BD-RATE evaluation
+### 4. Optional BD-PSNR / BD-RATE evaluation
 
 `tests/bench/compression_eval.py` compares a candidate binary against a reference `aomenc` (and optionally an older `ccAv1i` binary via `--self-baseline`):
 
@@ -202,12 +283,15 @@ It caches reference suites by binary SHA256 and parameters under `build/compress
 
 | Path | Contents |
 | --- | --- |
-| `ccAv1/` | ccAv1i encoder core (rate control, mode/partition search, prediction, transform/quant wiring, bitstream and IVF muxing, CLI) |
+| `ccAv1/` | ccAv1i encoder core (`ccav1i.c` public API implementation, rate control, mode/partition search, prediction, syntax writing) plus `cli.c` thin CLI frontend |
 | `av1/` | Bundled libaom encoder/common sources, headers, config headers (`av1/config/`) and runtime CPU feature dispatch |
 | `common/` | libaom common utility sources (`args.c`, `ivfenc.c`, etc.) |
 | `third_party/vector/vector.h` | Single libaom third-party header still referenced via `encoder.h` type definitions (with `LICENSE` / `README.libaom`); all other unused `third_party` sources removed |
 | `av1/dotprod_kernels/` | 4 ARM NEON dotprod kernels plus `v315_inc/` self-contained headers (see `UPSTREAM.md` and `av1/dotprod_kernels/README.md`) |
 | `tests/scripts/build_ext.py` | Standalone Xcode Release/Debug build wrapper |
+| `ccav1i.h` | Public C API header for embedding the encoder (opaque `ccav1_encoder` handle) |
+| `tests/scripts/build_lib.py` | Builds static library `libccav1i.a` (excludes CLI `main`) |
+| `tests/scripts/test_public_api.py` | Self-contained API/static-library test (multi-instance bit-exactness + `strict3`) |
 | `tools/legacy/` | Archived pre-refactor Python comparison scripts (`bd_comp.py`, `bdrate.py`, `ccAv1_valid*.py`); historical reference only, not part of product gates |
 | `tests/scripts/regression_boundaries.py` | Boundary, bit-exact recon, negative-CLI regression gate |
 | `tests/bench/cbr_eval.py`, `compression_eval.py` | CBR and compression/BD evaluators |

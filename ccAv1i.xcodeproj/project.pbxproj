@@ -89,7 +89,9 @@
 		45C8FE99B53B4F66BA7847F3 /* sad_neon_dotprod.c in Sources */ = {isa = PBXBuildFile; fileRef = C2B65F707F934BBE9B54AFAF /* sad_neon_dotprod.c */; settings = {COMPILER_FLAGS = "-march=armv8.2-a+dotprod -iquote '$(SRCROOT)/av1/dotprod_kernels/v315_inc'"; }; };
 		58B58056F4BC48F2895B904A /* variance_neon_dotprod.c in Sources */ = {isa = PBXBuildFile; fileRef = E3662BBE18A543D3A4F7217B /* variance_neon_dotprod.c */; settings = {COMPILER_FLAGS = "-march=armv8.2-a+dotprod -iquote '$(SRCROOT)/av1/dotprod_kernels/v315_inc'"; }; };
 		32ECD4D1FC424EE6A5BF301C /* sse_neon_dotprod.c in Sources */ = {isa = PBXBuildFile; fileRef = C644F9DF7D4B4EADB5591644 /* sse_neon_dotprod.c */; settings = {COMPILER_FLAGS = "-march=armv8.2-a+dotprod -iquote '$(SRCROOT)/av1/dotprod_kernels/v315_inc'"; }; };
-/* End PBXBuildFile section */
+		CB51D0000000000000000001 /* ccav1i.c in Sources */ = {isa = PBXBuildFile; fileRef = CB51D0000000000000000002 /* ccav1i.c */; };
+		CB51D0000000000000000003 /* cli.c in Sources */ = {isa = PBXBuildFile; fileRef = CB51D0000000000000000004 /* cli.c */; };
+		/* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		8310CF832AAC058200E3C8DA /* CopyFiles */ = {
@@ -193,7 +195,9 @@
 		C2B65F707F934BBE9B54AFAF /* sad_neon_dotprod.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sad_neon_dotprod.c; path = av1/dotprod_kernels/sad_neon_dotprod.c; sourceTree = "<group>"; };
 		E3662BBE18A543D3A4F7217B /* variance_neon_dotprod.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = variance_neon_dotprod.c; path = av1/dotprod_kernels/variance_neon_dotprod.c; sourceTree = "<group>"; };
 		C644F9DF7D4B4EADB5591644 /* sse_neon_dotprod.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sse_neon_dotprod.c; path = av1/dotprod_kernels/sse_neon_dotprod.c; sourceTree = "<group>"; };
-/* End PBXFileReference section */
+		CB51D0000000000000000002 /* ccav1i.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = ccav1i.c; path = ccAv1/ccav1i.c; sourceTree = SOURCE_ROOT; };
+		CB51D0000000000000000004 /* cli.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = cli.c; path = ccAv1/cli.c; sourceTree = SOURCE_ROOT; };
+		/* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		8310CF822AAC058200E3C8DA /* Frameworks */ = {
@@ -336,6 +340,8 @@
 				8310CF972AAC05FE00E3C8DA /* cc_bitrate_control.c */,
 				8310CF992AAC05FE00E3C8DA /* cc_bitrate_control.h */,
 				8310CF962AAC05FE00E3C8DA /* cc_video_enc.c */,
+				CB51D0000000000000000002 /* ccav1i.c */,
+				CB51D0000000000000000004 /* cli.c */,
 				8310CF9A2AAC05FE00E3C8DA /* cc_video_enc.h */,
 				8310CF952AAC05FE00E3C8DA /* cc_video_frame.c */,
 				8310CF982AAC05FE00E3C8DA /* cc_video_frame.h */,
@@ -519,7 +525,8 @@
 				58B58056F4BC48F2895B904A /* variance_neon_dotprod.c in Sources */,
 				
 				32ECD4D1FC424EE6A5BF301C /* sse_neon_dotprod.c in Sources */,
-				
+				CB51D0000000000000000001 /* ccav1i.c in Sources */,
+				CB51D0000000000000000003 /* cli.c in Sources */,
 );
 			runOnlyForDeploymentPostprocessing = 0;
 		};

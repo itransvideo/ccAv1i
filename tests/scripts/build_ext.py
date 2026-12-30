@@ -46,6 +46,7 @@ def main():
         f"OBJROOT={bdir / 'obj'}",
         f"DSTROOT={bdir / 'dst'}",
         f"ARCHS={args.archs}",
+        "CLANG_ENABLE_MODULES=NO",
         "build",
     ]
     r = subprocess.run(cmd, cwd=str(bdir), capture_output=True, text=True, timeout=600)

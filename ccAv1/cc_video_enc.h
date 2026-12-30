@@ -229,4 +229,18 @@ void cc_set_q_index(const EncQuantDequantParams *enc_quant_dequant_params, int q
 uint32_t cc_write_tile_group_header(uint8_t *const dst, int start_tile, int end_tile, int tiles_log2, int tile_start_and_end_present_flag);
 int cc_write_uncompressed_header_obu( ccAv1_s * enc_handle, struct aom_write_bit_buffer *saved_wb, struct aom_write_bit_buffer *wb);
 
+void* cc_encode_init(
+    int width,
+    int height,
+    unsigned char *ucp_stream
+);
+int cc_encode_frame(
+    ccAv1_s *ccAv1,
+    uint8_t *output_frame_data
+);
+int setCurFrame(
+    unsigned char *ucp_yuv_frame,
+    ccAv1_s * enc_handle
+);
+
 #endif /* cc_video_enc_h */
