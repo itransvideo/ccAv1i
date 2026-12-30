@@ -19,8 +19,6 @@
 #include "cc_write_bitstream.h"
 #include "cc_libaom_decls.h"
 
-#if (DEBUG_MODE==2)
-#endif
 
 
 
@@ -138,33 +136,6 @@ int cc_palette_tokenize_map(ccAv1_s *ccAv1,int block_x,int block_y,int block_siz
   }
 //  if (calc_rate) return this_rate;
   return 0;
-}
-void read_intra_encode_info(
-    ccAv1_s *ccAv1,
-    int block_size,
-    PREDICTION_MODE *mbmi_mode,
-    UV_PREDICTION_MODE *mbmi_uv_mode,
-    PALETTE_MODE_INFO *palette_mode_info_t,
-    FILE *fp,
-    FILE *fp_colormap)
-{
-    fread(mbmi_mode,1,1,fp);
-    fread(mbmi_uv_mode,1,1,fp);
-    for(int i=0;i<2;i++){
-        fread(&palette_mode_info_t->palette_size[i],1,sizeof(uint8_t),fp);
-    }
-    for(int j=0;j<PALETTE_MAX_SIZE*3;j++)
-    {
-        fread(&palette_mode_info_t->palette_colors[j],1,sizeof(uint16_t),fp);
-    }
-    for(int i=0;i<2;i++){
-        if(palette_mode_info_t->palette_size[i]>0)
-        {
-            for(int k=0;k<(block_size>>(i>0))*(block_size>>(i>0));k++)
-                fread(&ccAv1->color_index_map[i][k],1,sizeof(uint8_t),fp_colormap);
-        }
-    }
-    
 }
 void cc_fill_centroids(unsigned char *pblock, int src_stride, int block_size,int16_t * centroids,int16_t *cent_num)
 {

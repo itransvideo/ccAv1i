@@ -20,8 +20,6 @@
 #include "config/aom_dsp_rtcd.h"
 #include "cc_libaom_decls.h"
 
-#if (DEBUG_MODE==2)
-#endif
 
 
 static INLINE TX_TYPE cc_inter_uv_tx_type(TX_SIZE uv_tx, TX_TYPE luma_tt, bool reduced_tx_set) {
@@ -679,47 +677,6 @@ int findPredictMode(
 //    }
 //    *pskip_txfm = 0;
     return 0;
-}
-void read_inter_encode_info(
-    ccAv1_s *ccAv1,
-    int block_size,
-    int *skip_mode,
-    PREDICTION_MODE *mbmi_mode,
-    UV_PREDICTION_MODE *mbmi_uv_mode,
-    int8_t *skip_txfm,
-    int *is_inter,
-    MV *mv,
-    uint8_t *ref_mv_idx,
-    PALETTE_MODE_INFO *palette_mode_info_t,
-    FILE *fp,
-    FILE *fp_colormap)
-{
-    fread(skip_mode,1,sizeof(int),fp);
-    fread(mbmi_mode,1,1,fp);
-    fread(mbmi_uv_mode,1,1,fp);
-    fread(skip_txfm,1,sizeof(int8_t),fp);
-    fread(is_inter,1,sizeof(int),fp);
-    fread(&(mv->col),1,sizeof(int16_t),fp);
-    fread(&(mv->row),1,sizeof(int16_t),fp);
-    fread(ref_mv_idx,1,sizeof(uint8_t),fp);
-    if(!(*is_inter)){
-        for(int i=0;i<2;i++){
-            fread(&(palette_mode_info_t->palette_size[i]),1,sizeof(uint8_t),fp);
-        }
-        for(int j=0;j<PALETTE_MAX_SIZE*3;j++)
-        {
-            fread(&(palette_mode_info_t->palette_colors[j]),1,sizeof(uint16_t),fp);
-        }
-        for(int i=0;i<2;i++){
-            if(palette_mode_info_t->palette_size[i]>0)
-            {
-                for(int k=0;k<(block_size>>(i>0))*(block_size>>(i>0));k++)
-                    fread(&ccAv1->color_index_map[i][k],1,sizeof(uint8_t),fp_colormap);
-            }
-        }
-
-    }
-
 }
 typedef struct {
     PREDICTION_MODE mode;
@@ -2430,12 +2387,6 @@ int inter_prediction(
 //    printf("mb: %d,%d\n",block_x>>2,block_y>>2);
 
 
-    if(enc_dec_debug!=NULL)
-    {
-        fprintf(enc_dec_debug,"mb: %d,%d\n",block_x,block_y);
-        fflush(enc_dec_debug);
-    }
-
 //    int p4x4=((block_x+ccAv1->pccAv1_SB->sb_x)>>2)+((block_y+ccAv1->pccAv1_SB->sb_y)>>2)*ccAv1->mi_grid_base_stride;
     for(int j1=0;j1<block_size;j1+=txhpx){
         for(int i1=0;i1<block_size;i1+=txwpx){
@@ -2477,12 +2428,6 @@ int inter_prediction(
             
             if(ccAv1->encoding_stage == 1)
             {
-#if (DEBUG_MODE==2)
-                if(debugData!=NULL){
-                    read_inter_encode_info(ccAv1,block_size,&skip_mode,&mbmi_mode, &mbmi_uv_mode,&skip_txfm,&is_inter,&mv,&ref_mv_idx,
-                        &palette_mode_info_t,debugData,debugData_colormap);
-                }
-#endif
             }
 
             if(!is_inter){
@@ -2493,16 +2438,11 @@ int inter_prediction(
                         cc_palette_tokenize_map(ccAv1,block_x,block_y,(block_size>>(i>0)), i);
                     }
                 }
-#if (DEBUG_MODE==2)
-                fread(&(mbmi->filter_intra_mode_info.use_filter_intra),1,1,debugData);
-                fread(&(mbmi->filter_intra_mode_info.filter_intra_mode),1,1,debugData);
-#endif
                 if(mbmi->filter_intra_mode_info.use_filter_intra==0)
                     mbmi->filter_intra_mode_info.filter_intra_mode = FILTER_INTRA_MODES;
 
             }
 
-#if (DEBUG_MODE==3)
             int ref_mv_idx_1 = 0;
             MV mv_1={0,0};
             PREDICTION_MODE mbmi_mode1=NEWMV;
@@ -2574,16 +2514,6 @@ int inter_prediction(
                 }
 #endif
             }
-#endif
-            if((enc_dec_debug!=NULL)&&(is_inter))
-            {
-                fprintf(enc_dec_debug,"mbmi size: %d\n",bsize);
-                fprintf(enc_dec_debug,"mbmi_mode: %d\n",mbmi_mode);
-                fprintf(enc_dec_debug,"ref_mv_idx: %d\n",ref_mv_idx);
-
-                fflush(enc_dec_debug);
-            }
-
             for(int j=0;j<txhpx>>2;j++)
                 for(int i=0;i<txwpx>>2;i++)
                 {

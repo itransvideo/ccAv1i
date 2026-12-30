@@ -25,8 +25,6 @@
 
 
 
-#if (DEBUG_MODE==2)
-#endif
 
 void cc_updata_ref_frame(ccAv1_s *ccAv1)
 {
@@ -87,10 +85,6 @@ int cc_write_sequence_header(ccAv1_s *ccAv1,uint8_t *dst, int *headerLength)
 
 int cc_encoder_set(ccAv1_s *ccAv1)
 {
-//    ccAv1->quant_params.base_qindex = 32;
-    ccAv1->starting_buffer_level = ccAv1->target_bandwidth*4;
-    ccAv1->optimal_buffer_level = ccAv1->target_bandwidth*5;
-    ccAv1->bits_off_target = ccAv1->starting_buffer_level;
     ccAv1->features.allow_screen_content_tools = true;
 
     ccAv1->show_frame = 1;
@@ -823,142 +817,6 @@ ccAv1_s *ccAv1)
     return err;
 }
 
-PARTITION_TYPE cc_get_partition(
-                  int block_x,
-                  int block_y,
-                  int block_size,
-                  ccAv1_s *ccAv1)
-{
-    int s = rand();
-    PARTITION_TYPE partition = PARTITION_NONE;
-    
-    if(ccAv1->current_frame.frame_type==KEY_FRAME)
-    {
-        if(block_size<=8)
-            partition= 0;
-        else if(block_size>=16)
-            partition= PARTITION_SPLIT;
-        else{
-        
-            if((s&2)>0)
-                partition =PARTITION_SPLIT;
-        }
-    }
-    else{
-        if(block_size<=16)
-            partition= 0;
-        else if(block_size>=16)
-            partition= PARTITION_SPLIT;
-        else{
-        
-            if((s&2)>0)
-                partition =PARTITION_SPLIT;
-        }
-
-    }
-    if(ccAv1->encoding_stage == 1)
-    {
-#if (DEBUG_MODE==2)
-        if(debugData!=NULL){
-            fread(&partition,1,sizeof(PARTITION_TYPE),debugData);
-        }
-#endif
-    }
-    return partition;
-}
-PARTITION_TYPE cc_get_partition_byVariance(
-                  int block_x,
-                  int block_y,
-                  int block_size,
-                  ccAv1_s *ccAv1)
-{
-    PARTITION_TYPE partition = PARTITION_NONE;
-    
-        if(block_size<=8)
-            return PARTITION_NONE;
-        
-        if((ccAv1->current_frame.frame_type!=KEY_FRAME)&&(block_size==64))
-            return PARTITION_SPLIT;
-
-        float variance_big=0,variance_small[4]={0,0,0,0},variance_small_avg=0;
-        float s2_big=0,s2_small[4]={0,0,0,0};
-        float s_big=0,s_small[4]={0,0,0,0};
-        int number =block_size>>2;
-        for(int j=0;j<number;j++)
-        {
-            for(int i=0;i<number;i++)
-            {
-                int start_y = ((block_y>>2)%16);
-                int start_x = ((block_x>>2)%16);
-                s2_big += ccAv1->sum_square_error[start_y+j][start_x+i];
-                s_big  += ccAv1->sum_error[start_y+j][start_x+i];
-                int idx = (j>=(block_size>>3))+2*(i>=(block_size>>3));
-                s2_small[idx]+=ccAv1->sum_square_error[start_y+j][start_x+i];
-                s_small[idx]+=ccAv1->sum_error[start_y+j][start_x+i];
-            }
-        }
-        variance_big = (s2_big-s_big*s_big/(number*number))/(number*number);
-        variance_big = sqrt(variance_big);
-        
-        if(ccAv1->current_frame.frame_type==KEY_FRAME)
-        {
-            if(variance_big<10)
-                return PARTITION_NONE;
-            if(variance_big>30)
-                return PARTITION_SPLIT;
-        }
-        else{
-            printf("");
-        }
-
-        number>>=1;
-        float s2=0,s=0;
-        int count=0;
-        for(int i=0;i<4;i++)
-        {
-            variance_small[i] = (s2_small[i]-s_small[i]*s_small[i]/(number*number))/(number*number);
-            variance_small[i] = sqrt(variance_small[i]);
-            variance_small_avg+=variance_small[i];
-            
-            s +=variance_small[i];
-            s2+=variance_small[i]*variance_small[i];
-            
-            if(variance_small[i]<variance_big*0.5)
-                count++;
-        }
-        variance_small_avg/=4;
-        
-        float v = sqrt((s2-s*s/4)/4);
-
-        if(block_size==64)
-            printf("");
-        
-        if(ccAv1->current_frame.frame_type==KEY_FRAME)
-        {
-            if(v>5)
-                return PARTITION_SPLIT;
-            
-            if(fabs(variance_big-variance_small_avg)<10)
-                return PARTITION_NONE;
-
-        }
-        else{
-            if(v>0.5)
-                return PARTITION_SPLIT;
-            else
-                return PARTITION_NONE;
-        }
-        
-//        if(variance_big>variance_small_avg)
-//        if(qv/variance_small_avg>0.3)
-//        if(count>=2)
-//        {
-//            partition= PARTITION_SPLIT;
-//        }
-        return partition;
-    
-
-}
 int cc_encode_calc_sad(
                        int block_x,
                        int block_y,
@@ -1012,97 +870,6 @@ void cc_copy_context(PARTITION_CONTEXT* dst_part,ENTROPY_CONTEXT* dst_entropy0,E
     memcpy(dst_entropy1,src_entropy1,sizeof(ENTROPY_CONTEXT)*(length>>1));
     memcpy(dst_entropy2,src_entropy2,sizeof(ENTROPY_CONTEXT)*(length>>1));
     memcpy(dst_txfm,src_txfm,sizeof(TXFM_CONTEXT)*length);
-}
-PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(
-                  int block_x,
-                  int block_y,
-                  int block_size,
-                  ccAv1_s *ccAv1)
-{
-    int off_o = ccAv1->w->ec.offs;
-    int none_split_bits,split_bits;
-    int none_split_sad,split_sad;
-    int none_split_rd,split_rd;
-    PARTITION_CONTEXT left_partition_context[MAX_MIB_SIZE],top_partition_context[MAX_MIB_SIZE];
-    ENTROPY_CONTEXT left_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE], top_entropy_context[MAX_MB_PLANE][MAX_MIB_SIZE];
-    TXFM_CONTEXT left_txfm_context_buffer[MAX_MIB_SIZE],top_txfm_context_buffer[MAX_MIB_SIZE];
-    MB_MODE_INFO mi_grid_base_mb[16][16];
-    int x_pos_mb=(block_x>>6)*16;
-    int p4x4=(block_x>>6)*16+(block_y>>6)*16*ccAv1->mi_grid_base_stride;
-    
-
-    // save current context
-    od_ec_enc dst;
-    od_ec_enc_checkpoint(&dst,&(ccAv1->w->ec));
-    FRAME_CONTEXT fc_search_save;
-    memcpy(&fc_search_save, ccAv1->fc, sizeof(FRAME_CONTEXT));
-    cc_copy_context(left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,
-        ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,32);
-    cc_copy_context(top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer, &ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb],16);
-    for(int j=0;j<16;j++)
-        for(int i=0;i<16;i++){
-            int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(&mi_grid_base_mb[j][i],ccAv1->mi_grid_base[idx],sizeof(MB_MODE_INFO)); }
-        }
-    
-    ccAv1->encoding_stage = 0;
-    ccAv1->w->ec.count_only = 1;
-    
-//    cc_write_partition(ccAv1,PARTITION_NONE,block_x,block_y,getBsize(block_size));
-    cc_encode_block(block_x,block_y,block_size,ccAv1);
-    none_split_sad = cc_encode_calc_sad(block_x,block_y,block_size,ccAv1);
-    none_split_bits = ccAv1->w->ec.offs - off_o;
-    
-    // restore current context
-    od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
-    memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
-    cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
-    cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
-    for(int j=0;j<16;j++)
-        for(int i=0;i<16;i++){
-            int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
-        }
-
-
-//    return PARTITION_NONE;
-    
-    block_size>>=1;
-    for(int j=0;j<2;j++){
-        for(int i=0;i<2;i++){
-
-            cc_encode_block(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
-            cc_updata_partition_context(ccAv1, (block_y+j*block_size)>>2,(block_x+i*block_size)>>2, getBsize(block_size));
-        }
-    }
-
-    split_sad = cc_encode_calc_sad(block_x,block_y,block_size<<1,ccAv1);
-    split_bits = ccAv1->w->ec.offs - off_o;
-    
-    // restore current context
-    od_ec_enc_rollback(&(ccAv1->w->ec),&dst);
-    memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
-    cc_copy_context(ccAv1->left_partition_context,ccAv1->left_entropy_context[0],ccAv1->left_entropy_context[1],ccAv1->left_entropy_context[2],ccAv1->left_txfm_context_buffer,left_partition_context,left_entropy_context[0],left_entropy_context[1],left_entropy_context[2],left_txfm_context_buffer,32);
-    cc_copy_context(&ccAv1->above_contexts.partition[0][x_pos_mb], &ccAv1->above_contexts.entropy[0][0][x_pos_mb], &ccAv1->above_contexts.entropy[1][0][x_pos_mb>>1], &ccAv1->above_contexts.entropy[2][0][x_pos_mb>>1], &ccAv1->above_contexts.txfm[0][x_pos_mb], top_partition_context,top_entropy_context[0],top_entropy_context[1],top_entropy_context[2],top_txfm_context_buffer,16);
-    for(int j=0;j<16;j++)
-        for(int i=0;i<16;i++){
-            int idx =p4x4+i+j*ccAv1->mi_grid_base_stride;
-            if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
-        }
-
-    ccAv1->encoding_stage = 1;
-    ccAv1->w->ec.count_only = 0;
-
-    int rdmult = cc_compute_rd_mult_based_on_qindex(ccAv1);
-    
-    none_split_rd = RDCOST(rdmult, none_split_bits, none_split_sad);
-    split_rd = RDCOST(rdmult, split_bits, split_sad);
-    if(none_split_rd<split_rd)
-//    if(none_split_bits<split_bits)
-        return PARTITION_NONE;
-    else
-        return PARTITION_SPLIT;
-
 }
 
 typedef struct {
@@ -1200,8 +967,7 @@ int block_y,
 int block_size,
 ccAv1_s *ccAv1)
 {
-    static int cc_tree_depth = 0;
-    const int _d_idx = cc_tree_depth++;
+    const int _d_idx = ccAv1->tree_depth++;
     const uint32_t start_tell = od_ec_enc_tell(&ccAv1->w->ec);
     const int fm_trial = (ccAv1->fast_mode && ccAv1->encoding_stage == 0);
     if (fm_trial) cc_init_rate_cost_lut();
@@ -1360,7 +1126,7 @@ ccAv1_s *ccAv1)
             }
     }
     if (!fm_trial) memcpy(ccAv1->fc, &fc_search_save, sizeof(FRAME_CONTEXT));
-    cc_tree_depth--;
+    ccAv1->tree_depth--;
     return 0;
 }
 

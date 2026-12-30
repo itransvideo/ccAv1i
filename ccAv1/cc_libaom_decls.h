@@ -21,12 +21,9 @@ int av1_index_color_cache(const uint16_t *color_cache, int n_cache, const uint16
 size_t av1_obu_memmove(size_t obu_header_size, size_t obu_payload_size,uint8_t *data);
 extern const BLOCK_SIZE av1_ss_size_lookup[BLOCK_SIZES_ALL][2][2];
 void build_intra_predictors( const uint8_t *ref, int ref_stride, uint8_t *dst, int dst_stride, PREDICTION_MODE mode, int p_angle, FILTER_INTRA_MODE filter_intra_mode, TX_SIZE tx_size, int disable_edge_filter, int n_top_px, int n_topright_px, int n_left_px, int n_bottomleft_px, int intra_edge_filter_type);
-extern FILE *debugData;
-extern FILE *debugData_colormap;
 extern const nmv_context default_nmv_context;
 void delta_encode_palette_colors(const int *colors, int num, int bit_depth, int min_val, aom_writer *w);
 void enc_calc_subpel_params(const MV *const src_mv, InterPredParams *const inter_pred_params, uint8_t **pre, SubpelParams *subpel_params, int *src_stride);
-extern FILE *enc_dec_debug;
 void encode_mv_component(aom_writer *w, int comp, nmv_component *mvcomp, MvSubpelPrecision precision);
 BLOCK_SIZE getBsize(int block_size);
 int get_q_ctx(int q);

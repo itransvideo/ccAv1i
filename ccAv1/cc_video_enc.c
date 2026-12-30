@@ -21,38 +21,15 @@
 #include "cc_libaom_decls.h"
 
 
-#if (DEBUG_MODE==2)
-FILE *debugData = NULL;
-FILE *debugData_colormap = NULL;
-#endif
-
-FILE *enc_dec_debug = NULL;
 
 
-static int cc_hier_l0_qindex(int base_q) {
-    const double ratio = 0.2 + (1.0 - (double)base_q / 255.0) * 0.2;
-    const double target = (double)av1_dc_quant_QTX(base_q, 0, AOM_BITS_8) * ratio;
-    for (int q = base_q; q > 0; --q) {
-        if ((double)av1_dc_quant_QTX(q, 0, AOM_BITS_8) <= target) return q;
-    }
-    return 1;
-}
 
-static int cc_hier_q_target(int base_q, int pos16) {
-    const int m = pos16 & 15;
-    const int q0 = cc_hier_l0_qindex(base_q);
-    if (m == 0) return q0;
-    if (m % 2) return base_q;
-    int h = (m == 8) ? 2 : ((m == 4 || m == 12) ? 3 : 4);
-    int aq = q0;
-    while (h > 1) { aq = (aq + base_q + 1) / 2; --h; }
-    return AOMMAX(1, aq);
-}
+
 
 
 BLOCK_SIZE getBsize(int block_size)
 {
-    BLOCK_SIZE bsize;
+    BLOCK_SIZE bsize = BLOCK_INVALID;
     switch(block_size){
         case 64:
             bsize =BLOCK_64X64;
@@ -91,11 +68,7 @@ int cc_encode_SB(int block_x, int block_y, int block_size, ccAv1_s *ccAv1)
     } else if (!full_rows || !full_cols) {
         partition = PARTITION_SPLIT;
     } else if (block_size >= 16) {
-#if (DEBUG_MODE==3)
         partition = cc_get_partition_bySearch_Depth_First(block_x, block_y, block_size, ccAv1);
-#else
-        partition = cc_get_partition(block_x, block_y, block_size, ccAv1);
-#endif
     } else {
         partition = PARTITION_NONE;
     }
@@ -648,20 +621,11 @@ void* cc_encode_init(
     
     ccav1_loop_filter_init(pccAv1);
     
-    pccAv1->starting_buffer_level = 2000000;
-    pccAv1->optimal_buffer_level  = 2500000;
     pccAv1->frames_since_key = 0;
-    pccAv1->under_shoot_pct = 25;
-    pccAv1->over_shoot_pct = 25;
-    pccAv1->bits_off_target = 0;
-    
-    for (int i = 0; i < RATE_FACTOR_LEVELS; ++i) {
-        pccAv1->rate_correction_factors[i] = 0.7;
-    }
-    pccAv1->rate_correction_factors[KF_STD] = 1.0;
     
     pccAv1->encoding_stage = 1;
     pccAv1->full_yuv_eval = 0;
+    pccAv1->tree_depth = 0;
     pccAv1->rdo_scratch = aom_calloc(1, sizeof(CCRdoScratch));
 
     return pccAv1;
@@ -1249,7 +1213,6 @@ static const struct arg_def cc_arg_fps = ARG_DEF(NULL, "fps", 1, "Frame rate (e.
 static const struct arg_def cc_arg_kf = ARG_DEF(NULL, "kf-interval", 1, "Keyframe interval in frames (default 100)");
 static const struct arg_def cc_arg_kf2 = ARG_DEF(NULL, "kf-max-dist", 1, "Alias for kf-interval");
 static const struct arg_def cc_arg_recon = ARG_DEF(NULL, "recon", 1, "Optional output path for reconstructed YUV");
-static const struct arg_def cc_arg_debug = ARG_DEF(NULL, "debug", 0, "Enable encoder block debug log");
 static const struct arg_def cc_arg_preset = ARG_DEF(NULL, "preset", 1, "Preset tier: fast (fastest), default (balanced middle tier, used when omitted), slow (highest compression)");
 static const struct arg_def cc_arg_fast = ARG_DEF(NULL, "fast", 1, "Legacy numeric preset alias (0=slow, 1=fast, 2=default); prefer --preset=fast|slow|default");
 
@@ -1311,8 +1274,6 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
             global->kf_interval = arg_parse_int(&arg);
         } else if (arg_match(&arg, &cc_arg_recon, argi)) {
             snprintf(global->reconfile, sizeof(global->reconfile), "%s", arg.val);
-        } else if (arg_match(&arg, &cc_arg_debug, argi)) {
-            global->debug_enabled = 1;
         } else if (arg_match(&arg, &cc_arg_preset, argi)) {
             if (strcmp(arg.val, "fast") == 0) global->fast_mode = 1;
             else if (strcmp(arg.val, "slow") == 0) global->fast_mode = 0;
@@ -1325,27 +1286,11 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
             global->fast_mode = arg_parse_int(&arg);
         } else if (arg_match(&arg, &cc_arg_output, argi)) {
             snprintf(global->outputfile, sizeof(global->outputfile), "%s", arg.val);
-            const char *slash = strrchr(arg.val, '/');
-            if (slash != NULL) {
-                size_t dirlen = (size_t)(slash - arg.val + 1);
-                if (dirlen < sizeof(global->temppath)) {
-                    memcpy(global->temppath, arg.val, dirlen);
-                    global->temppath[dirlen] = '\0';
-                }
-            }
         } else if (arg_match(&arg, &cc_arg_limit, argi)) {
             global->framelimit = arg_parse_uint(&arg);
         } else if (argi != argv_local && argi[0] && strncmp(argi[0], "-o=", 3) == 0) {
             const char *v = argi[0] + 3;
             snprintf(global->outputfile, sizeof(global->outputfile), "%s", v);
-            const char *slash = strrchr(v, '/');
-            if (slash != NULL) {
-                size_t dirlen = (size_t)(slash - v + 1);
-                if (dirlen < sizeof(global->temppath)) {
-                    memcpy(global->temppath, v, dirlen);
-                    global->temppath[dirlen] = '\0';
-                }
-            }
         } else {
             if (argi != argv_local && argi[0][0] != '-' && !global->inputfile_set) {
                 snprintf(global->inputfile, sizeof(global->inputfile), "%s", argi[0]);
@@ -1356,61 +1301,13 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
     }
     *argj = NULL;
 }
-static double cc_frame_luma_mean_dx(const uint8_t *y, int width, int height, int stride)
-{
-    double sum = 0.0;
-    long count = 0;
-    int yy, xx;
-    for (yy = 0; yy < height; yy += 2) {
-        const uint8_t *row = y + (size_t)yy * (size_t)stride;
-        for (xx = 0; xx + 1 < width; xx += 2) {
-            sum += (double)abs((int)row[xx + 1] - (int)row[xx]);
-            count++;
-        }
-    }
-    return count > 0 ? sum / (double)count : 10.0;
-}
 
-static double cc_cbr_interp_log_bpp(double bpp, const double pts[][2], int n)
-{
-    int i;
-    if (bpp <= pts[0][0]) return pts[0][1];
-    for (i = 1; i < n; ++i) {
-        if (bpp <= pts[i][0]) {
-            const double t = log(bpp / pts[i - 1][0]) / log(pts[i][0] / pts[i - 1][0]);
-            return pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1]);
-        }
-    }
-    return pts[n - 1][1];
-}
 
-static double cc_cbr_initial_inter_q(double bpp)
-{
-    static const double anchors[7][2] = {
-        {0.02, 195.0}, {0.04, 155.0}, {0.08, 125.0}, {0.15, 95.0},
-        {0.30, 65.0}, {0.60, 42.0}, {1.20, 22.0}
-    };
-    return cc_cbr_interp_log_bpp(bpp, anchors, 7);
-}
 
-static double cc_cbr_initial_kf_q(double bpp)
-{
-    static const double anchors[8][2] = {
-        {0.06, 215.0}, {0.10, 195.0}, {0.16, 175.0}, {0.25, 150.0},
-        {0.45, 115.0}, {1.00, 78.0}, {2.00, 50.0}, {4.00, 28.0}
-    };
-    return cc_cbr_interp_log_bpp(bpp, anchors, 8);
-}
 
 uint8_t getFrameType(ccAv1_s *enc_handle, int counter)
 {
     FRAME_TYPE frame_type = INTER_FRAME;
-#if (DEBUG_MODE==2)
-    if (debugData != NULL) {
-        fread(&frame_type, 1, sizeof(FRAME_TYPE), debugData);
-        return frame_type;
-    }
-#endif
     const int kf_int = (enc_handle->kf_interval > 0) ? enc_handle->kf_interval : 100;
     if (counter % kf_int == 0) frame_type = KEY_FRAME;
     return frame_type;
@@ -1475,7 +1372,6 @@ int main(int argc, const char * argv[]) {
     const int width = global.width;
     const int height = global.height;
     const unsigned int yuv_size = (unsigned int)(width * height * 1.5);
-    int bitrate = global.target_bitrate;
     int fps_num = global.framerate > 0 ? global.framerate : 30;
     int fps_den = global.fps_den > 0 ? global.fps_den : 1;
     int counter = 0;
@@ -1488,7 +1384,6 @@ int main(int argc, const char * argv[]) {
     if (enc_handle == NULL) goto cleanup;
     enc_handle->kf_interval = global.kf_interval > 0 ? global.kf_interval : 100;
     enc_handle->fast_mode = global.fast_mode;
-    enc_handle->target_bandwidth = bitrate * 1000;
 
     cc_encoder_set(enc_handle);
     av1_rc_init_minq_luts();
@@ -1510,12 +1405,6 @@ int main(int argc, const char * argv[]) {
     if (outputFile == NULL) {
         fprintf(stderr, "Error: cannot open output file: %s\n", global.outputfile);
         goto cleanup;
-    }
-    if (global.debug_enabled) {
-        char dbg_path[1100];
-        snprintf(dbg_path, sizeof(dbg_path), "%s%s", global.temppath, "enc_debug.txt");
-        if (enc_dec_debug != NULL) { fclose(enc_dec_debug); enc_dec_debug = NULL; }
-        enc_dec_debug = fopen(dbg_path, "w+");
     }
 
     struct aom_codec_enc_cfg cfg;
@@ -1539,19 +1428,8 @@ int main(int argc, const char * argv[]) {
     uint8_t *tile_data_curr = tile_head;
     int frame_header_count = 0;
 
-    const double cbr_avg_frame_bits = ((double)global.target_bitrate * 1000.0) * (double)fps_den / (double)fps_num;
-    double cbr_cum_actual_bits = 0.0;
-    double cbr_qref_inter = cc_cbr_initial_inter_q(cbr_avg_frame_bits / ((double)width * (double)height));
-    double cbr_bref_inter = cbr_avg_frame_bits;
-    double cbr_qref_kf = cc_cbr_initial_kf_q((3.0 * cbr_avg_frame_bits) / ((double)width * (double)height));
-    double cbr_bref_kf = 3.0 * cbr_avg_frame_bits;
-    double cbr_slope_inter = 0.020;
-    double cbr_slope_kf = 0.011;
-    int cbr_have_inter = 0;
-    int cbr_have_kf = 0;
-    double cbr_prev_q_inter = 0.0, cbr_prev_b_inter = 0.0;
-    double cbr_prev_q_kf = 0.0, cbr_prev_b_kf = 0.0;
-    int cbr_is_key = 0;
+    CcRateControl rc;
+    cc_rc_init(&rc, global.target_bitrate, (double)fps_num, (double)fps_den, width, height);
 
     while (yuv_size == fread(ucp_yuv_frame, 1, yuv_size, fp_input_yuv)) {
         int cc_want_kf = (getFrameType(enc_handle, counter) == KEY_FRAME);
@@ -1579,53 +1457,10 @@ int main(int argc, const char * argv[]) {
             enc_handle->current_frame.frame_type = INTER_FRAME;
         }
 
-        if (fix_q != -1) {
-            if (fix_q > 63) fix_q = 63;
-            enc_handle->quant_params.base_qindex = AOMMAX(1, quantizer_to_qindex[fix_q]);
-
-            enc_handle->last_boosted_qindex = enc_handle->quant_params.base_qindex;
-        }
-
         if (cbr_enabled) {
-            cbr_is_key = (enc_handle->current_frame.frame_type == KEY_FRAME) ? 1 : 0;
-            const double rem = (double)(counter + 1) * cbr_avg_frame_bits - cbr_cum_actual_bits;
-            const double dmax = (cbr_is_key ? 8.0 : 3.5) * cbr_avg_frame_bits;
-            const double dmin = (cbr_is_key ? 0.5 : 0.3) * cbr_avg_frame_bits;
-            const double want = AOMMAX(dmin, AOMMIN(dmax, rem));
-            double q_sel;
-            const double mad_x = cc_frame_luma_mean_dx(ucp_yuv_frame, width, height, width);
-            const double detail_ratio = AOMMAX(0.05, mad_x / 10.0);
-            if (cbr_is_key) {
-                if (!cbr_have_kf) {
-                    const double f_kf = AOMMAX(0.65, AOMMIN(1.5, pow(detail_ratio, 0.22)));
-                    q_sel = cc_cbr_initial_kf_q(want / ((double)width * (double)height)) * f_kf;
-                } else {
-                    q_sel = cbr_qref_kf + log(cbr_bref_kf / want) / cbr_slope_kf;
-                    const double mj = AOMMAX(30.0, AOMMIN(90.0, 0.4 * cbr_qref_kf));
-                    q_sel = AOMMAX(cbr_qref_kf - mj, AOMMIN(cbr_qref_kf + mj, q_sel));
-                }
-            } else {
-                if (!cbr_have_inter) {
-                    const double f_i = AOMMAX(0.70, AOMMIN(1.85, pow(detail_ratio, 0.30)));
-                    q_sel = cc_cbr_initial_inter_q(want / ((double)width * (double)height)) * f_i;
-                } else {
-                    q_sel = cbr_qref_inter + log(cbr_bref_inter / want) / cbr_slope_inter;
-                    const double mj = AOMMAX(25.0, AOMMIN(80.0, 0.35 * cbr_qref_inter));
-                    q_sel = AOMMAX(cbr_qref_inter - mj, AOMMIN(cbr_qref_inter + mj, q_sel));
-                }
-            }
-            const int q_int = (int)lround(AOMMAX(4.0, AOMMIN(252.0, q_sel)));
-            enc_handle->quant_params.base_qindex = q_int;
-            enc_handle->last_boosted_qindex = q_int;
-        }
-
-        if (!cbr_enabled && fix_q != -1) {
-            const int bq = AOMMAX(1, quantizer_to_qindex[fix_q]);
-            const int is_kf_q = (enc_handle->current_frame.frame_type == KEY_FRAME);
-            const int qt = cc_hier_q_target(bq, is_kf_q ? 0 : (enc_handle->frame_number & 15));
-            const double qbl = 0.8;
-            enc_handle->quant_params.base_qindex = (qbl == 1.0) ? qt : AOMMAX(1, (int)round(bq + (qt - bq) * qbl));
-            enc_handle->last_boosted_qindex = enc_handle->quant_params.base_qindex;
+            cc_rc_select_q(&rc, enc_handle, counter, ucp_yuv_frame, width, height);
+        } else if (fix_q != -1) {
+            cc_cq_select_q(enc_handle, fix_q);
         }
 
         if (enc_handle->current_frame.frame_type == KEY_FRAME) {
@@ -1641,7 +1476,6 @@ int main(int argc, const char * argv[]) {
         }
         enc_handle->current_frame.frame_number = enc_handle->frame_number;
 
-        cc_calc_target_frame_size_one_pass_cbr(enc_handle);
         cc_pick_filter_level(enc_handle);
 
         cc_assign_cur_frame_new_fb(enc_handle);
@@ -1692,32 +1526,9 @@ int main(int argc, const char * argv[]) {
         ivf_write_frame_header(outputFile, counter, frame_size + 2);
         fwrite(dst, 1, frame_size + 2, outputFile);
 
-        cc_update_rate_correction_factors(enc_handle, frame_size);
         if (cbr_enabled) {
-            const double actual_bits = (double)(frame_size + 2) * 8.0;
-            const double q_used = (double)enc_handle->quant_params.base_qindex;
-            cbr_cum_actual_bits += actual_bits;
-            if (cbr_is_key) {
-                if (cbr_have_kf && fabs(q_used - cbr_prev_q_kf) >= 6.0) {
-                    const double b_obs = (log(cbr_prev_b_kf) - log(actual_bits)) / (q_used - cbr_prev_q_kf);
-                    const double b_cl = AOMMAX(0.004, AOMMIN(0.05, b_obs));
-                    cbr_slope_kf = AOMMAX(0.004, AOMMIN(0.05, 0.7 * cbr_slope_kf + 0.3 * b_cl));
-                }
-                cbr_prev_q_kf = q_used; cbr_prev_b_kf = actual_bits;
-                cbr_qref_kf = q_used; cbr_bref_kf = AOMMAX(256.0, actual_bits);
-                cbr_have_kf = 1;
-            } else {
-                if (cbr_have_inter && fabs(q_used - cbr_prev_q_inter) >= 12.0) {
-                    const double b_obs = (log(cbr_prev_b_inter) - log(actual_bits)) / (q_used - cbr_prev_q_inter);
-                    const double b_cl = AOMMAX(0.005, AOMMIN(0.06, b_obs));
-                    cbr_slope_inter = AOMMAX(0.005, AOMMIN(0.06, 0.7 * cbr_slope_inter + 0.3 * b_cl));
-                }
-                cbr_prev_q_inter = q_used; cbr_prev_b_inter = actual_bits;
-                cbr_qref_inter = q_used; cbr_bref_inter = AOMMAX(256.0, 0.5 * cbr_bref_inter + 0.5 * actual_bits);
-                cbr_have_inter = 1;
-            }
+            cc_rc_update_after_frame(&rc, (double)enc_handle->quant_params.base_qindex, frame_size);
         }
-        cc_update_buffer_level(enc_handle, frame_size);
 
         total_size = 0;
         sequenceHeadLength = 0;
@@ -1750,7 +1561,6 @@ cleanup:
     if (ret != 0 && ivf_opened) remove(global.outputfile);
     if (fp_output_yuv) fclose(fp_output_yuv);
     if (fp_input_yuv) fclose(fp_input_yuv);
-    if (enc_dec_debug) { fclose(enc_dec_debug); enc_dec_debug = NULL; }
     free(ucp_yuv_frame);
     free(dst);
     free(tile_head);

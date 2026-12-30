@@ -16,11 +16,7 @@
 #include "av1/encoder/encoder.h"
 #include "aom_dsp/bitwriter.h"
 
-//1: read from debugData_spec for bd-rate
-//2: read from debugData
-//3: autonomous mode
 
-#define DEBUG_MODE 3
 
 
 typedef struct _ccAv1_SB_s ccAv1_SB_s;
@@ -100,25 +96,14 @@ struct _ccAv1_s{
     uint16_t ref_mv_weight[MAX_REF_MV_STACK_SIZE];
     CANDIDATE_MV ref_mv_stack[MAX_REF_MV_STACK_SIZE];
     
-    int64_t starting_buffer_level;
-    int64_t optimal_buffer_level;
-    int64_t buffer_level;
-    int64_t bits_off_target;
-    int target_bandwidth;
-    int avg_frame_bandwidth;
     int frames_since_key;
-    int under_shoot_pct;
-    int over_shoot_pct;
-    int this_frame_target;
-    int64_t sb64_target_rate;
-    double rate_correction_factors[RATE_FACTOR_LEVELS];
-    int last_inter_qindex;
     
     int sum_square_error[16][16];
     int sum_error[16][16];
     
     int encoding_stage;
     int full_yuv_eval;
+    int tree_depth;
     int partition[16][16];
     uint8_t color_index_map[2][4096];
     TokenExtra color_token[3][4096];
@@ -164,11 +149,9 @@ struct ccAv1EncoderConfig {
     int fast_mode;  /* preset tier code: 0 = slow (highest compression), 1 = fast (fastest), 2 = default (middle tier, CLI default) */
     int inputfile_set;
     int cq_level_set;
-    int debug_enabled;
     char inputfile[1024];
     char reconfile[1024];
     char outputfile[1000];
-    char temppath[1000];
 };
 
 typedef struct {

@@ -29,9 +29,6 @@ void cc_pick_filter_level(ccAv1_s *ccAv1);
 void cc_loop_filter_frame(ccAv1_s *ccAv1);
 void cc_get_intra_q_and_bounds(const ccAv1_s *ccAv1,int *active_best, int *active_worst, int cq_level);
 int cc_analysis_SB(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
-PARTITION_TYPE cc_get_partition(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
-PARTITION_TYPE cc_get_partition_byVariance(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
-PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
 PARTITION_TYPE cc_get_partition_bySearch_Depth_First(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
 int cc_compute_rd_mult_based_on_qindex(ccAv1_s *ccAv1);
 

@@ -1,20 +1,29 @@
-//
-//  cc_bitrate_control.h
-//  aom
-//
-//  Created by wang kai on 2023/3/28.
-//
-
 #ifndef cc_bitrate_control_h
 #define cc_bitrate_control_h
 
-#include <stdio.h>
 #include "cc_video_enc.h"
 
-void cc_calc_target_frame_size_one_pass_cbr(ccAv1_s *ccAv1);
-void cc_update_buffer_level(ccAv1_s *ccAv1,int encoded_frame_size);
-void cc_update_rate_correction_factors(ccAv1_s *ccAv1,int frame_size);
-void cc_pick_q_and_bounds_no_stats_cbr(ccAv1_s *ccAv1);
-double cc_get_rate_correction_factor(ccAv1_s *ccAv1);
-int cc_rc_bits_per_mb(const ccAv1_s *ccAv1, FRAME_TYPE frame_type, int qindex, double correction_factor);
+typedef struct CcRateControl {
+    double avg_frame_bits;
+    double cum_actual_bits;
+    double qref_inter;
+    double bref_inter;
+    double qref_kf;
+    double bref_kf;
+    double slope_inter;
+    double slope_kf;
+    int have_inter;
+    int have_kf;
+    double prev_q_inter;
+    double prev_b_inter;
+    double prev_q_kf;
+    double prev_b_kf;
+    int is_key;
+} CcRateControl;
+
+void cc_rc_init(CcRateControl *rc, double target_kbps, double fps_num, double fps_den, int width, int height);
+void cc_rc_select_q(CcRateControl *rc, ccAv1_s *enc, int counter, const uint8_t *cur_yuv, int width, int height);
+void cc_rc_update_after_frame(CcRateControl *rc, double q_used, int frame_size);
+void cc_cq_select_q(ccAv1_s *enc, int cq_level);
+
 #endif /* cc_bitrate_control_h */
