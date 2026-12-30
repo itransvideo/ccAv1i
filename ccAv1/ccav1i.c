@@ -13,8 +13,8 @@
 #include "av1/aom/aom_integer.h"
 
 struct ccav1_encoder {
-    ccAv1_s *cc;
-    CcRateControl rc;
+    cc_encoder_state_t *cc;
+    cc_rate_control_t rc;
     int cq_level;
     int cbr_enabled;
     int width, height;
@@ -27,7 +27,7 @@ struct ccav1_encoder {
     int counter;
 };
 
-static uint8_t cc_get_frame_type_default(const ccAv1_s *enc_handle, int counter) {
+static uint8_t cc_get_frame_type_default(const cc_encoder_state_t *enc_handle, int counter) {
     FRAME_TYPE frame_type = INTER_FRAME;
     const int kf_int = (enc_handle->kf_interval > 0) ? enc_handle->kf_interval : 100;
     if (counter % kf_int == 0) frame_type = KEY_FRAME;
@@ -101,7 +101,7 @@ ccav1_encoder *ccav1_encoder_create(const ccav1_config *cfg, char *errbuf, size_
     const int fps_num = cfg->fps_num > 0 ? cfg->fps_num : 30;
     const int fps_den = cfg->fps_den > 0 ? cfg->fps_den : 1;
 
-    e->cc = (ccAv1_s *)cc_encode_init(width, height, NULL);
+    e->cc = (cc_encoder_state_t *)cc_encode_init(width, height, NULL);
     if (e->cc == NULL) goto fail;
     e->cc->kf_interval = cfg->kf_interval;
     e->cc->fast_mode = cfg->preset;
@@ -133,19 +133,19 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
     }
     memcpy(e->yuv_buf, yuv_i420, e->yuv_size);
 
-    ccAv1_s *enc_handle = e->cc;
-    unsigned char *ucp_yuv_frame = e->yuv_buf;
+    cc_encoder_state_t *enc_handle = e->cc;
+    unsigned char *input_yuv_buf = e->yuv_buf;
     uint8_t *dst = e->dst;
     const int width = e->width;
     const int height = e->height;
     const int counter = e->counter;
     const int fix_q = e->cq_level;
     const int cbr_enabled = e->cbr_enabled;
-    int sequenceHeadLength = 0;
+    int sequence_head_len = 0;
     uint32_t total_size = 0;
     int err = 0;
-    int frameHeadLength = 0;
-    CcRateControl *rc = &e->rc;
+    int frame_head_len = 0;
+    cc_rate_control_t *rc = &e->rc;
     AV1LevelParams *level_params = &e->level_params;
     int *frame_header_count = &e->frame_header_count;
     uint8_t *tile_data_curr = e->tile_head;
@@ -153,9 +153,9 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
     int cc_want_kf = (cc_get_frame_type_default(enc_handle, counter) == KEY_FRAME);
     if (!cc_want_kf && counter >= 16 && enc_handle->frames_since_key >= 16) {
         const int pw = enc_handle->width, ph = enc_handle->height;
-        const unsigned char *cur_y = ucp_yuv_frame;
-        const unsigned char *prev_y = enc_handle->pLast_frame->frame[0];
-        const int prev_st = enc_handle->pLast_frame->stride[0];
+        const unsigned char *cur_y = input_yuv_buf;
+        const unsigned char *prev_y = enc_handle->last_yuv->frame[0];
+        const int prev_st = enc_handle->last_yuv->stride[0];
         unsigned long sad_sum = 0;
         int cnt_px = 0;
         for (int yy = 0; yy < ph; yy += 4) {
@@ -176,13 +176,13 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
     }
 
     if (cbr_enabled) {
-        cc_rc_select_q(rc, enc_handle, counter, ucp_yuv_frame, width, height);
+        cc_rc_select_q(rc, enc_handle, counter, input_yuv_buf, width, height);
     } else if (fix_q != -1) {
         cc_cq_select_q(enc_handle, fix_q);
     }
 
     if (enc_handle->current_frame.frame_type == KEY_FRAME) {
-        cc_write_sequence_header(enc_handle, dst, &sequenceHeadLength);
+        cc_write_sequence_header(enc_handle, dst, &sequence_head_len);
         enc_handle->update_type[enc_handle->gf_frame_index] = KF_UPDATE;
         enc_handle->gf_frame_index = 0;
         enc_handle->frame_number = 0;
@@ -196,7 +196,7 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
     cc_pick_filter_level(enc_handle);
     cc_assign_cur_frame_new_fb(enc_handle);
     cc_manage_refframes(enc_handle);
-    enc_handle->pRef_frame = enc_handle->ref_frame_bufs[enc_handle->remapped_ref_idx[LAST_FRAME - LAST_FRAME]];
+    enc_handle->ref_yuv = enc_handle->ref_frame_bufs[enc_handle->remapped_ref_idx[LAST_FRAME - LAST_FRAME]];
     cc_inter_frame_update_refframes(enc_handle);
 
     PackBSParams pack_bs_params;
@@ -204,7 +204,7 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
     struct aom_write_bit_buffer saved_wb;
     memset(&saved_wb, 0, sizeof(saved_wb));
 
-    pack_bs_params.dst = dst + sequenceHeadLength;
+    pack_bs_params.dst = dst + sequence_head_len;
     pack_bs_params.curr_tg_hdr_size = 0;
     pack_bs_params.is_last_tile_in_tg = 1;
     pack_bs_params.new_tg = 1;
@@ -216,17 +216,17 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
     pack_bs_params.tile_data_curr = tile_data_curr;
     pack_bs_params.total_size = &total_size;
 
-    cc_write_frame_header(enc_handle, &pack_bs_params, tile_data_curr, &frameHeadLength);
+    cc_write_frame_header(enc_handle, &pack_bs_params, tile_data_curr, &frame_head_len);
 
-    setCurFrame(ucp_yuv_frame, enc_handle);
+    cc_set_cur_frame(input_yuv_buf, enc_handle);
     err = cc_encode_frame(enc_handle, pack_bs_params.dst);
     if (err) return CCAV1_ERR_ENCODE;
 
     size_t length_field_size =
-        av1_obu_memmove(sequenceHeadLength + 1, pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos - 1, dst);
-    av1_write_uleb_obu_size(sequenceHeadLength + 1, pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos - 1, dst);
+        av1_obu_memmove(sequence_head_len + 1, pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos - 1, dst);
+    av1_write_uleb_obu_size(sequence_head_len + 1, pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos - 1, dst);
 
-    int frame_size = (int)(sequenceHeadLength + pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos + length_field_size);
+    int frame_size = (int)(sequence_head_len + pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos + length_field_size);
     {
         uint32_t obu_header_size = 1;
         const uint32_t obu_payload_size = 0;
@@ -260,11 +260,11 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
 int ccav1_get_recon_plane(const ccav1_encoder *enc, int plane,
                           const uint8_t **data, int *stride, int *width, int *height) {
     if (enc == NULL || enc->cc == NULL || plane < 0 || plane > 2) return CCAV1_ERR_INVALID_ARG;
-    if (enc->cc->pRecon_frame == NULL) return CCAV1_ERR_INVALID_ARG;
-    if (data) *data = enc->cc->pRecon_frame->frame[plane];
-    if (stride) *stride = enc->cc->pRecon_frame->stride[plane];
-    if (width) *width = enc->cc->pRecon_frame->width[plane];
-    if (height) *height = enc->cc->pRecon_frame->height[plane];
+    if (enc->cc->recon_yuv == NULL) return CCAV1_ERR_INVALID_ARG;
+    if (data) *data = enc->cc->recon_yuv->frame[plane];
+    if (stride) *stride = enc->cc->recon_yuv->stride[plane];
+    if (width) *width = enc->cc->recon_yuv->width[plane];
+    if (height) *height = enc->cc->recon_yuv->height[plane];
     return CCAV1_OK;
 }
 

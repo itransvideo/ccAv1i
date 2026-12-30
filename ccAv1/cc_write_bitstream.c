@@ -12,18 +12,18 @@
 #include "av1/common/av1_common_int.h"
 #include "cc_libaom_decls.h"
 
-static int cc_av1_get_pred_context_single_ref_p1(const ccAv1_s *ccAv1);
+static int cc_av1_get_pred_context_single_ref_p1(const cc_encoder_state_t *enc_ctx);
 
-static int cc_av1_get_pred_context_single_ref_p4(const ccAv1_s *ccAv1);
-static int cc_av1_get_pred_context_single_ref_p3(const ccAv1_s *ccAv1);
-static int cc_get_pred_context_last_or_last2(const ccAv1_s *ccAv1);
-static void cc_write_palette_colors_uv(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
-static void cc_write_palette_colors_y(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
-static int cc_get_palette_cache(ccAv1_s *ccAv1, int block_x,int block_y,int block_size, int plane, uint16_t *cache);
-static int cc_get_palette_mode_ctx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
-static int cc_get_intra_inter_context(ccAv1_s *ccAv1,int block_x, int block_y);
-static int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x, int block_y);
-static int cc_get_skip_txfm_context(const ccAv1_s *ccAv1,int block_x, int block_y);
+static int cc_av1_get_pred_context_single_ref_p4(const cc_encoder_state_t *enc_ctx);
+static int cc_av1_get_pred_context_single_ref_p3(const cc_encoder_state_t *enc_ctx);
+static int cc_get_pred_context_last_or_last2(const cc_encoder_state_t *enc_ctx);
+static void cc_write_palette_colors_uv(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size);
+static void cc_write_palette_colors_y(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size);
+static int cc_get_palette_cache(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size, int plane, uint16_t *cache);
+static int cc_get_palette_mode_ctx(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size);
+static int cc_get_intra_inter_context(cc_encoder_state_t *enc_ctx,int block_x, int block_y);
+static int cc_get_tx_size_context(cc_encoder_state_t *enc_ctx,int block_x, int block_y);
+static int cc_get_skip_txfm_context(const cc_encoder_state_t *enc_ctx,int block_x, int block_y);
 
 
 
@@ -33,11 +33,11 @@ static INLINE int cc_get_palette_bsize_ctx(BLOCK_SIZE bsize) {
   return num_pels_log2_lookup[bsize] - num_pels_log2_lookup[BLOCK_8X8];
 }
 
-static int cc_partition_plane_context(const ccAv1_s *ccAv1, int mi_row,
+static int cc_partition_plane_context(const cc_encoder_state_t *enc_ctx, int mi_row,
                                           int mi_col, BLOCK_SIZE bsize) {
-  const PARTITION_CONTEXT *above_ctx = ccAv1->above_contexts.partition[0] + mi_col;
+  const PARTITION_CONTEXT *above_ctx = enc_ctx->above_contexts.partition[0] + mi_col;
   const PARTITION_CONTEXT *left_ctx =
-    ccAv1->left_partition_context + (mi_row & MAX_MIB_MASK);
+    enc_ctx->left_partition_context + (mi_row & MAX_MIB_MASK);
   // Minimum partition point is 8x8. Offset the bsl accordingly.
   const int bsl = mi_size_wide_log2[bsize] - mi_size_wide_log2[BLOCK_8X8];
   int above = (*above_ctx >> bsl) & 1, left = (*left_ctx >> bsl) & 1;
@@ -47,10 +47,10 @@ static int cc_partition_plane_context(const ccAv1_s *ccAv1, int mi_row,
 
   return (left * 2 + above) + bsl * PARTITION_PLOFFSET;
 }
-void cc_update_partition_context_part(ccAv1_s *ccAv1, int mi_row, int mi_col,
+void cc_update_partition_context_part(cc_encoder_state_t *enc_ctx, int mi_row, int mi_col,
                                       BLOCK_SIZE bsize, PARTITION_TYPE partition) {
     if (bsize < BLOCK_8X8) return;
-    if (mi_row >= ccAv1->mi_height || mi_col >= ccAv1->mi_width) return;
+    if (mi_row >= enc_ctx->mi_height || mi_col >= enc_ctx->mi_width) return;
     BLOCK_SIZE subsize;
     if (partition == PARTITION_NONE) {
         subsize = bsize;
@@ -60,19 +60,19 @@ void cc_update_partition_context_part(ccAv1_s *ccAv1, int mi_row, int mi_col,
     } else {
         return;
     }
-    PARTITION_CONTEXT *above_ctx = ccAv1->above_contexts.partition[0] + mi_col;
-    PARTITION_CONTEXT *left_ctx = ccAv1->left_partition_context + (mi_row & MAX_MIB_MASK);
+    PARTITION_CONTEXT *above_ctx = enc_ctx->above_contexts.partition[0] + mi_col;
+    PARTITION_CONTEXT *left_ctx = enc_ctx->left_partition_context + (mi_row & MAX_MIB_MASK);
     const int bw = mi_size_wide[bsize];
     const int bh = mi_size_high[bsize];
     for (int i = 0; i < bw; ++i) above_ctx[i] = (PARTITION_CONTEXT)partition_context_lookup[subsize].above;
     for (int i = 0; i < bh; ++i) left_ctx[i] = (PARTITION_CONTEXT)partition_context_lookup[subsize].left;
 }
 
-int cc_updata_partition_context(const ccAv1_s *ccAv1, int mi_row,
+int cc_update_partition_context(const cc_encoder_state_t *enc_ctx, int mi_row,
                                           int mi_col, BLOCK_SIZE bsize) {
-  const PARTITION_CONTEXT *above_ctx = ccAv1->above_contexts.partition[0] + mi_col;
+  const PARTITION_CONTEXT *above_ctx = enc_ctx->above_contexts.partition[0] + mi_col;
   const PARTITION_CONTEXT *left_ctx =
-    ccAv1->left_partition_context + (mi_row & MAX_MIB_MASK);
+    enc_ctx->left_partition_context + (mi_row & MAX_MIB_MASK);
 
     BLOCK_SIZE subsize = get_partition_subsize(bsize, PARTITION_NONE);
     const int bw = mi_size_wide[bsize];
@@ -83,43 +83,43 @@ int cc_updata_partition_context(const ccAv1_s *ccAv1, int mi_row,
     return 0;
 }
 
-static int cc_get_skip_txfm_context(const ccAv1_s *ccAv1,int block_x,
+static int cc_get_skip_txfm_context(const cc_encoder_state_t *enc_ctx,int block_x,
                                            int block_y)
 {
-  int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
+  int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
    MB_MODE_INFO * above_mi = NULL;
    MB_MODE_INFO * left_mi = NULL;
 
-    if((block_x>>2)>0) left_mi = ccAv1->mi_grid_base[p4x4-1];
-    if((block_y>>2)>0) above_mi = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
+    if((block_x>>2)>0) left_mi = enc_ctx->mi_grid_base[p4x4-1];
+    if((block_y>>2)>0) above_mi = enc_ctx->mi_grid_base[p4x4-enc_ctx->mi_grid_base_stride];
 
   const int above_skip_txfm = above_mi ? above_mi->skip_txfm : 0;
   const int left_skip_txfm = left_mi ? left_mi->skip_txfm : 0;
   return above_skip_txfm + left_skip_txfm;
 }
-void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
+void cc_write_coeffs_txb(cc_encoder_state_t *enc_ctx, int blk_row, int blk_col, int plane,
                           int block, TX_SIZE tx_size, TX_TYPE tx_type) {
-    int p4x4=((blk_col)>>2)+((blk_row)>>2)*ccAv1->mi_grid_base_stride;
-  int sbcounter =ccAv1->pccAv1_SB->sb_y*ccAv1->SB_width+ccAv1->pccAv1_SB->sb_x;
-  const CB_COEFF_BUFFER *cb_coef_buff = &(ccAv1->coeff_buffer_base[sbcounter]);
+    int p4x4=((blk_col)>>2)+((blk_row)>>2)*enc_ctx->mi_grid_base_stride;
+  int sbcounter =enc_ctx->sb_info->sb_y*enc_ctx->sb_width+enc_ctx->sb_info->sb_x;
+  const CB_COEFF_BUFFER *cb_coef_buff = &(enc_ctx->coeff_buffer_base[sbcounter]);
   const PLANE_TYPE plane_type = get_plane_type(plane);
-  const int txb_offset = ccAv1->pccAv1_SB->pixel_offset[plane];
+  const int txb_offset = enc_ctx->sb_info->pixel_offset[plane];
   const uint16_t *eob_txb = cb_coef_buff->eobs[plane] + (txb_offset/16);
   const uint16_t eob = eob_txb[block];
   const uint8_t *entropy_ctx = cb_coef_buff->entropy_ctx[plane] + (txb_offset/16);
   const int txb_skip_ctx = entropy_ctx[block] & TXB_SKIP_CTX_MASK;
   const TX_SIZE txs_ctx = get_txsize_entropy_ctx(tx_size);
-  FRAME_CONTEXT *ec_ctx = ccAv1->tile_ctx;
-    int is_inter = (ccAv1->mi_grid_base[p4x4]->ref_frame[0]>INTRA_FRAME);
+  FRAME_CONTEXT *ec_ctx = enc_ctx->tile_ctx;
+    int is_inter = (enc_ctx->mi_grid_base[p4x4]->ref_frame[0]>INTRA_FRAME);
     const TX_SIZE square_tx_size = txsize_sqr_map[tx_size];
-    const bool reduced_tx_set = ccAv1->features.reduced_tx_set_used;
+    const bool reduced_tx_set = enc_ctx->features.reduced_tx_set_used;
     const TxSetType tx_set_type = av1_get_ext_tx_set_type(
         tx_size, is_inter, reduced_tx_set);
     const int eset =
         get_ext_tx_set(tx_size, is_inter, reduced_tx_set);
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
     
-  aom_write_symbol(ccAv1->w, eob == 0, ec_ctx->txb_skip_cdf[txs_ctx][txb_skip_ctx], 2);
+  aom_write_symbol(enc_ctx->w, eob == 0, ec_ctx->txb_skip_cdf[txs_ctx][txb_skip_ctx], 2);
   if (eob == 0) return;
 
   // Only y plane's tx_type is transmitted
@@ -129,7 +129,7 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
           if(is_inter)
           {
               aom_write_symbol(
-                               ccAv1->w, av1_ext_tx_ind[tx_set_type][tx_type],
+                               enc_ctx->w, av1_ext_tx_ind[tx_set_type][tx_type],
                   ec_ctx->inter_ext_tx_cdf[eset][square_tx_size],
                   av1_num_ext_tx_set[tx_set_type]);
 
@@ -142,7 +142,7 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
               else
                   intra_dir =mbmi->mode;
           aom_write_symbol(
-                           ccAv1->w, av1_ext_tx_ind[tx_set_type][tx_type],
+                           enc_ctx->w, av1_ext_tx_ind[tx_set_type][tx_type],
               ec_ctx->intra_ext_tx_cdf[eset][square_tx_size][intra_dir],
               av1_num_ext_tx_set[tx_set_type]);
           }
@@ -157,31 +157,31 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
   const int eob_multi_ctx = (tx_class == TX_CLASS_2D) ? 0 : 1;
   switch (eob_multi_size) {
     case 0:
-      aom_write_symbol(ccAv1->w, eob_pt - 1,
+      aom_write_symbol(enc_ctx->w, eob_pt - 1,
                        ec_ctx->eob_flag_cdf16[plane_type][eob_multi_ctx], 5);
       break;
     case 1:
-      aom_write_symbol(ccAv1->w, eob_pt - 1,
+      aom_write_symbol(enc_ctx->w, eob_pt - 1,
                        ec_ctx->eob_flag_cdf32[plane_type][eob_multi_ctx], 6);
       break;
     case 2:
-      aom_write_symbol(ccAv1->w, eob_pt - 1,
+      aom_write_symbol(enc_ctx->w, eob_pt - 1,
                        ec_ctx->eob_flag_cdf64[plane_type][eob_multi_ctx], 7);
       break;
     case 3:
-      aom_write_symbol(ccAv1->w, eob_pt - 1,
+      aom_write_symbol(enc_ctx->w, eob_pt - 1,
                        ec_ctx->eob_flag_cdf128[plane_type][eob_multi_ctx], 8);
       break;
     case 4:
-      aom_write_symbol(ccAv1->w, eob_pt - 1,
+      aom_write_symbol(enc_ctx->w, eob_pt - 1,
                        ec_ctx->eob_flag_cdf256[plane_type][eob_multi_ctx], 9);
       break;
     case 5:
-      aom_write_symbol(ccAv1->w, eob_pt - 1,
+      aom_write_symbol(enc_ctx->w, eob_pt - 1,
                        ec_ctx->eob_flag_cdf512[plane_type][eob_multi_ctx], 10);
       break;
     default:
-      aom_write_symbol(ccAv1->w, eob_pt - 1,
+      aom_write_symbol(enc_ctx->w, eob_pt - 1,
                        ec_ctx->eob_flag_cdf1024[plane_type][eob_multi_ctx], 11);
       break;
   }
@@ -191,12 +191,12 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
     const int eob_ctx = eob_pt - 3;
     int eob_shift = eob_offset_bits - 1;
     int bit = (eob_extra & (1 << eob_shift)) ? 1 : 0;
-    aom_write_symbol(ccAv1->w, bit,
+    aom_write_symbol(enc_ctx->w, bit,
                      ec_ctx->eob_extra_cdf[txs_ctx][plane_type][eob_ctx], 2);
     for (int i = 1; i < eob_offset_bits; i++) {
       eob_shift = eob_offset_bits - 1 - i;
       bit = (eob_extra & (1 << eob_shift)) ? 1 : 0;
-      aom_write_bit(ccAv1->w, bit);
+      aom_write_bit(enc_ctx->w, bit);
     }
   }
 
@@ -222,10 +222,10 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
 
     if (c == eob - 1) {
       aom_write_symbol(
-                       ccAv1->w, AOMMIN(level, 3) - 1,
+                       enc_ctx->w, AOMMIN(level, 3) - 1,
           ec_ctx->coeff_base_eob_cdf[txs_ctx][plane_type][coeff_ctx], 3);
     } else {
-      aom_write_symbol(ccAv1->w, AOMMIN(level, 3),
+      aom_write_symbol(enc_ctx->w, AOMMIN(level, 3),
                        ec_ctx->coeff_base_cdf[txs_ctx][plane_type][coeff_ctx],
                        4);
     }
@@ -237,7 +237,7 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
           ec_ctx->coeff_br_cdf[AOMMIN(txs_ctx, TX_32X32)][plane_type][br_ctx];
       for (int idx = 0; idx < COEFF_BASE_RANGE; idx += BR_CDF_SIZE - 1) {
         const int k = AOMMIN(base_range - idx, BR_CDF_SIZE - 1);
-        aom_write_symbol(ccAv1->w, k, cdf, BR_CDF_SIZE);
+        aom_write_symbol(enc_ctx->w, k, cdf, BR_CDF_SIZE);
         if (k < BR_CDF_SIZE - 1) break;
       }
     }
@@ -253,13 +253,13 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
       if (c == 0) {
         const int dc_sign_ctx =
             (entropy_ctx[block] >> DC_SIGN_CTX_SHIFT) & DC_SIGN_CTX_MASK;
-        aom_write_symbol(ccAv1->w, sign, ec_ctx->dc_sign_cdf[plane_type][dc_sign_ctx],
+        aom_write_symbol(enc_ctx->w, sign, ec_ctx->dc_sign_cdf[plane_type][dc_sign_ctx],
                          2);
       } else {
-        aom_write_bit(ccAv1->w, sign);
+        aom_write_bit(enc_ctx->w, sign);
       }
       if (level > COEFF_BASE_RANGE + NUM_BASE_LEVELS)
-        write_golomb(ccAv1->w, level - COEFF_BASE_RANGE - 1 - NUM_BASE_LEVELS);
+        write_golomb(enc_ctx->w, level - COEFF_BASE_RANGE - 1 - NUM_BASE_LEVELS);
     }
   }
 }
@@ -288,7 +288,7 @@ static INLINE uint64_t cc_fast_sym_cost(const aom_cdf_prob *cdf, int symb) {
   return cc_rate_cost_lut[p15];
 }
 
-void cc_cost_coeffs_txb_direct(ccAv1_s *ccAv1, const tran_low_t *tcoeff, int eob, int ent,
+void cc_cost_coeffs_txb_direct(cc_encoder_state_t *enc_ctx, const tran_low_t *tcoeff, int eob, int ent,
                                int plane, TX_SIZE tx_size, TX_TYPE tx_type,
                                int is_inter, PREDICTION_MODE intra_mode,
                                unsigned long long *rate_acc) {
@@ -296,7 +296,7 @@ void cc_cost_coeffs_txb_direct(ccAv1_s *ccAv1, const tran_low_t *tcoeff, int eob
   const PLANE_TYPE plane_type = get_plane_type(plane);
   const int txb_skip_ctx = ent & TXB_SKIP_CTX_MASK;
   const TX_SIZE txs_ctx = get_txsize_entropy_ctx(tx_size);
-  FRAME_CONTEXT *ec_ctx = ccAv1->tile_ctx;
+  FRAME_CONTEXT *ec_ctx = enc_ctx->tile_ctx;
   uint64_t acc = *rate_acc;
   const uint64_t half_bit_cost = cc_rate_cost_lut[16384];
 
@@ -307,7 +307,7 @@ void cc_cost_coeffs_txb_direct(ccAv1_s *ccAv1, const tran_low_t *tcoeff, int eob
   }
 
   if (plane == 0) {
-    const bool reduced_tx_set = ccAv1->features.reduced_tx_set_used;
+    const bool reduced_tx_set = enc_ctx->features.reduced_tx_set_used;
     const TxSetType tx_set_type = av1_get_ext_tx_set_type(tx_size, is_inter, reduced_tx_set);
     if (get_ext_tx_types(tx_size, is_inter, reduced_tx_set) > 1) {
       const int eset = get_ext_tx_set(tx_size, is_inter, reduced_tx_set);
@@ -410,12 +410,12 @@ void cc_cost_coeffs_txb_direct(ccAv1_s *ccAv1, const tran_low_t *tcoeff, int eob
 #undef CC_TXB_ONE_COST
   *rate_acc = acc;
 }
-static int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x,
+static int cc_get_tx_size_context(cc_encoder_state_t *enc_ctx,int block_x,
                            int block_y) {
     int has_above =0,above=0;
     int has_left =0,left=0;
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
 
     MB_MODE_INFO * above_mi = NULL;
     MB_MODE_INFO * left_mi = NULL;
@@ -427,14 +427,14 @@ static int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x,
     if((block_x>>2)>0)
     {
         has_left=1;
-        left_mi = ccAv1->mi_grid_base[p4x4-1];
-        left = ccAv1->left_txfm_context_buffer[(block_y>>2)%16] >= max_tx_high;
+        left_mi = enc_ctx->mi_grid_base[p4x4-1];
+        left = enc_ctx->left_txfm_context_buffer[(block_y>>2)%16] >= max_tx_high;
     }
     if((block_y>>2)>0)
     {
         has_above = 1;
-        above_mi = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
-        above = ccAv1->above_contexts.txfm[0][(block_x>>2)] >= max_tx_wide;
+        above_mi = enc_ctx->mi_grid_base[p4x4-enc_ctx->mi_grid_base_stride];
+        above = enc_ctx->above_contexts.txfm[0][(block_x>>2)] >= max_tx_wide;
     }
 
 //  if (has_above)
@@ -454,23 +454,23 @@ static int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x,
   else
     return 0;
 }
-static int cc_get_intra_inter_context(ccAv1_s *ccAv1,int block_x,
+static int cc_get_intra_inter_context(cc_encoder_state_t *enc_ctx,int block_x,
                                int block_y) {
     int has_above = 0;
     int has_left = 0;
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
 
     MB_MODE_INFO * above_mi = NULL;
     MB_MODE_INFO * left_mi = NULL;
     if((block_x>>2)>0)
     {
         has_left=1;
-        left_mi = ccAv1->mi_grid_base[p4x4-1];
+        left_mi = enc_ctx->mi_grid_base[p4x4-1];
     }
     if((block_y>>2)>0)
     {
         has_above = 1;
-        above_mi = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
+        above_mi = enc_ctx->mi_grid_base[p4x4-enc_ctx->mi_grid_base_stride];
     }
   if (has_above && has_left) {  // both edges available
     const int above_intra = !is_inter_block(above_mi);
@@ -482,29 +482,29 @@ static int cc_get_intra_inter_context(ccAv1_s *ccAv1,int block_x,
     return 0;
   }
 }
-void cc_write_selected_tx_size(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
+void cc_write_selected_tx_size(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size)
 {
-    if (ccAv1->features.tx_mode != TX_MODE_SELECT) return;
+    if (enc_ctx->features.tx_mode != TX_MODE_SELECT) return;
     (void)block_size;
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
 
     const TX_SIZE tx_size = mbmi->tx_size;
-    const int tx_size_ctx = cc_get_tx_size_context(ccAv1,block_x,block_y);
+    const int tx_size_ctx = cc_get_tx_size_context(enc_ctx,block_x,block_y);
     const int depth = tx_size_to_depth(tx_size, mbmi->bsize);
     const int max_depths = bsize_to_max_depth(mbmi->bsize);
     const int32_t tx_size_cat = bsize_to_tx_size_cat(mbmi->bsize);
 
 
-    aom_write_symbol(ccAv1->w, depth, ccAv1->tile_ctx->tx_size_cdf[tx_size_cat][tx_size_ctx],
+    aom_write_symbol(enc_ctx->w, depth, enc_ctx->tile_ctx->tx_size_cdf[tx_size_cat][tx_size_ctx],
                      max_depths + 1);
 
 }
-void cc_write_tx_size_vartx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
+void cc_write_tx_size_vartx(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size)
 {
-    if (ccAv1->features.tx_mode != TX_MODE_SELECT) return;
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+    if (enc_ctx->features.tx_mode != TX_MODE_SELECT) return;
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
     MB_MODE_INFO * above_mi = NULL;
     MB_MODE_INFO * left_mi = NULL;
     int ctx;
@@ -519,14 +519,14 @@ void cc_write_tx_size_vartx(ccAv1_s *ccAv1, int block_x,int block_y,int block_si
     if((block_x>>2)>0)
     {
         has_left=1;
-        left_mi = ccAv1->mi_grid_base[p4x4-1];
-        left = ccAv1->left_txfm_context_buffer[(block_y>>2)%16] < max_tx_high;
+        left_mi = enc_ctx->mi_grid_base[p4x4-1];
+        left = enc_ctx->left_txfm_context_buffer[(block_y>>2)%16] < max_tx_high;
     }
     if((block_y>>2)>0)
     {
         has_above = 1;
-        above_mi = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
-        above = ccAv1->above_contexts.txfm[0][(block_x>>2)] < max_tx_wide;
+        above_mi = enc_ctx->mi_grid_base[p4x4-enc_ctx->mi_grid_base_stride];
+        above = enc_ctx->above_contexts.txfm[0][(block_x>>2)] < max_tx_wide;
     }
     int category = TXFM_PARTITION_CONTEXTS;
     
@@ -543,50 +543,50 @@ void cc_write_tx_size_vartx(ccAv1_s *ccAv1, int block_x,int block_y,int block_si
         }
         ctx = category * 3 + above + left;
     }
-    aom_write_symbol(ccAv1->w, 0, ccAv1->tile_ctx->txfm_partition_cdf[ctx], 2);
+    aom_write_symbol(enc_ctx->w, 0, enc_ctx->tile_ctx->txfm_partition_cdf[ctx], 2);
 
 }
-void cc_write_filter_intra_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
+void cc_write_filter_intra_mode_info(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size)
 {
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
     
     if(mbmi->palette_mode_info.palette_size[0]>0)
         return;
     if((mbmi->mode==DC_PRED) &&(block_size <= 32))
     {
-        aom_write_symbol(ccAv1->w, mbmi->filter_intra_mode_info.use_filter_intra,
-                         ccAv1->tile_ctx->filter_intra_cdfs[mbmi->bsize], 2);
+        aom_write_symbol(enc_ctx->w, mbmi->filter_intra_mode_info.use_filter_intra,
+                         enc_ctx->tile_ctx->filter_intra_cdfs[mbmi->bsize], 2);
         if (mbmi->filter_intra_mode_info.use_filter_intra) {
           const FILTER_INTRA_MODE mode =
               mbmi->filter_intra_mode_info.filter_intra_mode;
-          aom_write_symbol(ccAv1->w, mode, ccAv1->tile_ctx->filter_intra_mode_cdf,
+          aom_write_symbol(enc_ctx->w, mode, enc_ctx->tile_ctx->filter_intra_mode_cdf,
                            FILTER_INTRA_MODES);
         }
 
     }
 }
-static int cc_get_palette_mode_ctx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size) {
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
+static int cc_get_palette_mode_ctx(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size) {
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
     MB_MODE_INFO * above_mi = NULL;
     MB_MODE_INFO * left_mi = NULL;
 
-    if((block_x>>2)>0) left_mi = ccAv1->mi_grid_base[p4x4-1];
-    if((block_y>>2)>0) above_mi = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
+    if((block_x>>2)>0) left_mi = enc_ctx->mi_grid_base[p4x4-1];
+    if((block_y>>2)>0) above_mi = enc_ctx->mi_grid_base[p4x4-enc_ctx->mi_grid_base_stride];
   
     int ctx = 0;
     if (above_mi) ctx += (above_mi->palette_mode_info.palette_size[0] > 0);
     if (left_mi) ctx += (left_mi->palette_mode_info.palette_size[0] > 0);
     return ctx;
 }
-static int cc_get_palette_cache(ccAv1_s *ccAv1, int block_x,int block_y,int block_size, int plane,
+static int cc_get_palette_cache(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size, int plane,
                           uint16_t *cache) {
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
     MB_MODE_INFO * above_mi = NULL;
     MB_MODE_INFO * left_mi = NULL;
 
-    if((block_x>>2)>0) left_mi = ccAv1->mi_grid_base[p4x4-1];
-    if((block_y>>2)>0) above_mi = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
+    if((block_x>>2)>0) left_mi = enc_ctx->mi_grid_base[p4x4-1];
+    if((block_y>>2)>0) above_mi = enc_ctx->mi_grid_base[p4x4-enc_ctx->mi_grid_base_stride];
     // Do not refer to above SB row when on SB boundary.
     if(block_y%64==0) above_mi=NULL;
     
@@ -626,15 +626,15 @@ static int cc_get_palette_cache(ccAv1_s *ccAv1, int block_x,int block_y,int bloc
   assert(n <= 2 * PALETTE_MAX_SIZE);
   return n;
 }
-static void cc_write_palette_colors_y(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
+static void cc_write_palette_colors_y(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size)
 {
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
     PALETTE_MODE_INFO *const pmi = &mbmi->palette_mode_info;
     
     const int n = pmi->palette_size[0];
     uint16_t color_cache[2 * PALETTE_MAX_SIZE];
-    const int n_cache = cc_get_palette_cache(ccAv1, block_x,block_y,block_size, 0, color_cache);
+    const int n_cache = cc_get_palette_cache(enc_ctx, block_x,block_y,block_size, 0, color_cache);
     int out_cache_colors[PALETTE_MAX_SIZE];
     uint8_t cache_color_found[2 * PALETTE_MAX_SIZE];
     const int n_out_cache =
@@ -643,15 +643,15 @@ static void cc_write_palette_colors_y(ccAv1_s *ccAv1, int block_x,int block_y,in
     int n_in_cache = 0;
     for (int i = 0; i < n_cache && n_in_cache < n; ++i) {
       const int found = cache_color_found[i];
-      aom_write_bit(ccAv1->w, found);
+      aom_write_bit(enc_ctx->w, found);
       n_in_cache += found;
     }
     assert(n_in_cache + n_out_cache == n);
-    delta_encode_palette_colors(out_cache_colors, n_out_cache, 8, 1, ccAv1->w);
+    delta_encode_palette_colors(out_cache_colors, n_out_cache, 8, 1, enc_ctx->w);
 }
-static void cc_write_palette_colors_uv(ccAv1_s *ccAv1, int block_x,int block_y,int block_size) {
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+static void cc_write_palette_colors_uv(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size) {
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
     PALETTE_MODE_INFO *const pmi = &mbmi->palette_mode_info;
     int bit_depth = 8;
 
@@ -660,7 +660,7 @@ static void cc_write_palette_colors_uv(ccAv1_s *ccAv1, int block_x,int block_y,i
   const uint16_t *colors_v = pmi->palette_colors + 2 * PALETTE_MAX_SIZE;
   // U channel colors.
   uint16_t color_cache[2 * PALETTE_MAX_SIZE];
-  const int n_cache = cc_get_palette_cache(ccAv1, block_x,block_y,block_size, 1, color_cache);
+  const int n_cache = cc_get_palette_cache(enc_ctx, block_x,block_y,block_size, 1, color_cache);
   int out_cache_colors[PALETTE_MAX_SIZE];
   uint8_t cache_color_found[2 * PALETTE_MAX_SIZE];
   const int n_out_cache = av1_index_color_cache(
@@ -668,10 +668,10 @@ static void cc_write_palette_colors_uv(ccAv1_s *ccAv1, int block_x,int block_y,i
   int n_in_cache = 0;
   for (int i = 0; i < n_cache && n_in_cache < n; ++i) {
     const int found = cache_color_found[i];
-    aom_write_bit(ccAv1->w, found);
+    aom_write_bit(enc_ctx->w, found);
     n_in_cache += found;
   }
-  delta_encode_palette_colors(out_cache_colors, n_out_cache, 8, 0, ccAv1->w);
+  delta_encode_palette_colors(out_cache_colors, n_out_cache, 8, 0, enc_ctx->w);
 
   // V channel colors. Don't use color cache as the colors are not sorted.
   const int max_val = 1 << bit_depth;
@@ -683,37 +683,37 @@ static void cc_write_palette_colors_uv(ccAv1_s *ccAv1, int block_x,int block_y,i
   const int rate_using_raw = bit_depth * n;
   if (rate_using_delta < rate_using_raw) {  // delta encoding
     assert(colors_v[0] < (1 << bit_depth));
-    aom_write_bit(ccAv1->w, 1);
-    aom_write_literal(ccAv1->w, bits_v - min_bits_v, 2);
-    aom_write_literal(ccAv1->w, colors_v[0], bit_depth);
+    aom_write_bit(enc_ctx->w, 1);
+    aom_write_literal(enc_ctx->w, bits_v - min_bits_v, 2);
+    aom_write_literal(enc_ctx->w, colors_v[0], bit_depth);
     for (int i = 1; i < n; ++i) {
       assert(colors_v[i] < (1 << bit_depth));
       if (colors_v[i] == colors_v[i - 1]) {  // No need to signal sign bit.
-        aom_write_literal(ccAv1->w, 0, bits_v);
+        aom_write_literal(enc_ctx->w, 0, bits_v);
         continue;
       }
       const int delta = abs((int)colors_v[i] - colors_v[i - 1]);
       const int sign_bit = colors_v[i] < colors_v[i - 1];
       if (delta <= max_val - delta) {
-        aom_write_literal(ccAv1->w, delta, bits_v);
-        aom_write_bit(ccAv1->w, sign_bit);
+        aom_write_literal(enc_ctx->w, delta, bits_v);
+        aom_write_bit(enc_ctx->w, sign_bit);
       } else {
-        aom_write_literal(ccAv1->w, max_val - delta, bits_v);
-        aom_write_bit(ccAv1->w, !sign_bit);
+        aom_write_literal(enc_ctx->w, max_val - delta, bits_v);
+        aom_write_bit(enc_ctx->w, !sign_bit);
       }
     }
   } else {  // Transmit raw values.
-    aom_write_bit(ccAv1->w, 0);
+    aom_write_bit(enc_ctx->w, 0);
     for (int i = 0; i < n; ++i) {
       assert(colors_v[i] < (1 << bit_depth));
-      aom_write_literal(ccAv1->w, colors_v[i], bit_depth);
+      aom_write_literal(enc_ctx->w, colors_v[i], bit_depth);
     }
   }
 }
-void cc_write_palette_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
+void cc_write_palette_mode_info(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size)
 {
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
     const int bsize_ctx = cc_get_palette_bsize_ctx(mbmi->bsize);
 
     const PALETTE_MODE_INFO *const pmi = &mbmi->palette_mode_info;
@@ -723,121 +723,121 @@ void cc_write_palette_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int bloc
     
     if (mbmi->mode == DC_PRED) {
       const int n = pmi->palette_size[0];
-      const int palette_y_mode_ctx = cc_get_palette_mode_ctx(ccAv1, block_x,block_y,block_size);
+      const int palette_y_mode_ctx = cc_get_palette_mode_ctx(enc_ctx, block_x,block_y,block_size);
         
         aom_write_symbol(
-            ccAv1->w, n > 0,
-                         ccAv1->tile_ctx->palette_y_mode_cdf[bsize_ctx][palette_y_mode_ctx], 2);
+            enc_ctx->w, n > 0,
+                         enc_ctx->tile_ctx->palette_y_mode_cdf[bsize_ctx][palette_y_mode_ctx], 2);
         if (n > 0) {
-          aom_write_symbol(ccAv1->w, n - PALETTE_MIN_SIZE,
-                           ccAv1->tile_ctx->palette_y_size_cdf[bsize_ctx],
+          aom_write_symbol(enc_ctx->w, n - PALETTE_MIN_SIZE,
+                           enc_ctx->tile_ctx->palette_y_size_cdf[bsize_ctx],
                            PALETTE_SIZES);
-          cc_write_palette_colors_y(ccAv1, block_x,block_y,block_size);
+          cc_write_palette_colors_y(enc_ctx, block_x,block_y,block_size);
         }
         
     }
     if(mbmi->uv_mode == UV_DC_PRED){
         const int n = pmi->palette_size[1];
         const int palette_uv_mode_ctx = (pmi->palette_size[0] > 0);
-        aom_write_symbol(ccAv1->w, n > 0,
-                         ccAv1->tile_ctx->palette_uv_mode_cdf[palette_uv_mode_ctx], 2);
+        aom_write_symbol(enc_ctx->w, n > 0,
+                         enc_ctx->tile_ctx->palette_uv_mode_cdf[palette_uv_mode_ctx], 2);
         if (n > 0) {
-          aom_write_symbol(ccAv1->w, n - PALETTE_MIN_SIZE,
-                           ccAv1->tile_ctx->palette_uv_size_cdf[bsize_ctx],
+          aom_write_symbol(enc_ctx->w, n - PALETTE_MIN_SIZE,
+                           enc_ctx->tile_ctx->palette_uv_size_cdf[bsize_ctx],
                            PALETTE_SIZES);
-          cc_write_palette_colors_uv(ccAv1, block_x,block_y,block_size);
+          cc_write_palette_colors_uv(enc_ctx, block_x,block_y,block_size);
         }
 
     }
 }
-void cc_write_intra_prediction_modes(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
+void cc_write_intra_prediction_modes(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int block_size)
 {
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
      MB_MODE_INFO * above_mi = NULL;
      MB_MODE_INFO * left_mi = NULL;
 
-      if((block_x>>2)>0) left_mi = ccAv1->mi_grid_base[p4x4-1];
-      if((block_y>>2)>0) above_mi = ccAv1->mi_grid_base[p4x4-ccAv1->mi_grid_base_stride];
+      if((block_x>>2)>0) left_mi = enc_ctx->mi_grid_base[p4x4-1];
+      if((block_y>>2)>0) above_mi = enc_ctx->mi_grid_base[p4x4-enc_ctx->mi_grid_base_stride];
 
-    write_intra_y_mode_kf(ccAv1->tile_ctx, mbmi, above_mi, left_mi, mbmi->mode, ccAv1->w);
+    write_intra_y_mode_kf(enc_ctx->tile_ctx, mbmi, above_mi, left_mi, mbmi->mode, enc_ctx->w);
     if (av1_use_angle_delta(mbmi->bsize) && av1_is_directional_mode(mbmi->mode)) {
-        aom_write_symbol(ccAv1->w, mbmi->angle_delta[PLANE_TYPE_Y] + MAX_ANGLE_DELTA,
-                         ccAv1->tile_ctx->angle_delta_cdf[mbmi->mode - V_PRED],
+        aom_write_symbol(enc_ctx->w, mbmi->angle_delta[PLANE_TYPE_Y] + MAX_ANGLE_DELTA,
+                         enc_ctx->tile_ctx->angle_delta_cdf[mbmi->mode - V_PRED],
                          2 * MAX_ANGLE_DELTA + 1);
     }
     int is_cfl_allowed = (block_size <= 32);
 
-    write_intra_uv_mode(ccAv1->tile_ctx, mbmi->uv_mode, mbmi->mode, is_cfl_allowed, ccAv1->w);
+    write_intra_uv_mode(enc_ctx->tile_ctx, mbmi->uv_mode, mbmi->mode, is_cfl_allowed, enc_ctx->w);
     if (av1_use_angle_delta(mbmi->bsize) &&
         av1_is_directional_mode(get_uv_mode(mbmi->uv_mode))) {
-        aom_write_symbol(ccAv1->w, mbmi->angle_delta[PLANE_TYPE_UV] + MAX_ANGLE_DELTA,
-                         ccAv1->tile_ctx->angle_delta_cdf[mbmi->uv_mode - V_PRED],
+        aom_write_symbol(enc_ctx->w, mbmi->angle_delta[PLANE_TYPE_UV] + MAX_ANGLE_DELTA,
+                         enc_ctx->tile_ctx->angle_delta_cdf[mbmi->uv_mode - V_PRED],
                          2 * MAX_ANGLE_DELTA + 1);
     }
     
-    if((ccAv1->features.allow_screen_content_tools==true)&&(block_size>=8))
+    if((enc_ctx->features.allow_screen_content_tools==true)&&(block_size>=8))
     {
-        cc_write_palette_mode_info(ccAv1, block_x,block_y,block_size);
+        cc_write_palette_mode_info(enc_ctx, block_x,block_y,block_size);
     }
 }
-void cc_write_delta_q_params(ccAv1_s *ccAv1, int block_x,int block_y)
+void cc_write_delta_q_params(cc_encoder_state_t *enc_ctx, int block_x,int block_y)
 {
     return ;
 }
 
-int cc_write_skip(ccAv1_s *ccAv1, int block_x,int block_y)
+int cc_write_skip(cc_encoder_state_t *enc_ctx, int block_x,int block_y)
 {
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO *mi = ccAv1->mi_grid_base[p4x4];
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO *mi = enc_ctx->mi_grid_base[p4x4];
     
     const int skip_txfm = mi->skip_txfm;
-    const int ctx = cc_get_skip_txfm_context(ccAv1,block_x,block_y);
+    const int ctx = cc_get_skip_txfm_context(enc_ctx,block_x,block_y);
 
-    aom_write_symbol(ccAv1->w, skip_txfm, ccAv1->tile_ctx->skip_txfm_cdfs[ctx], 2);
+    aom_write_symbol(enc_ctx->w, skip_txfm, enc_ctx->tile_ctx->skip_txfm_cdfs[ctx], 2);
 
     return skip_txfm;
 }
 
-int cc_write_skip_mode(ccAv1_s *ccAv1, int block_x,int block_y)
+int cc_write_skip_mode(cc_encoder_state_t *enc_ctx, int block_x,int block_y)
 {
     return 0;
 }
-int cc_write_is_inter(ccAv1_s *ccAv1, int block_x,int block_y,int is_inter)
+int cc_write_is_inter(cc_encoder_state_t *enc_ctx, int block_x,int block_y,int is_inter)
 {
-    int ctx = cc_get_intra_inter_context(ccAv1,block_x,block_y);
-    aom_write_symbol(ccAv1->w, is_inter,ccAv1->tile_ctx->intra_inter_cdf[ctx], 2);
+    int ctx = cc_get_intra_inter_context(enc_ctx,block_x,block_y);
+    aom_write_symbol(enc_ctx->w, is_inter,enc_ctx->tile_ctx->intra_inter_cdf[ctx], 2);
     return 0;
 }
-void cc_write_partition(ccAv1_s *ccAv1, PARTITION_TYPE p, int block_x, int block_y, int bsize) {
+void cc_write_partition(cc_encoder_state_t *enc_ctx, PARTITION_TYPE p, int block_x, int block_y, int bsize) {
     if (bsize < BLOCK_8X8) return;
-    FRAME_CONTEXT *ec_ctx = ccAv1->tile_ctx;
+    FRAME_CONTEXT *ec_ctx = enc_ctx->tile_ctx;
     const int mi_row = block_y >> 2;
     const int mi_col = block_x >> 2;
     const int hbs = mi_size_wide[bsize] >> 1;
-    const int has_rows = (mi_row + hbs) < ccAv1->mi_height;
-    const int has_cols = (mi_col + hbs) < ccAv1->mi_width;
+    const int has_rows = (mi_row + hbs) < enc_ctx->mi_height;
+    const int has_cols = (mi_col + hbs) < enc_ctx->mi_width;
     if (!has_rows && !has_cols) return;
 
-    const int ctx = cc_partition_plane_context(ccAv1, mi_row, mi_col, (BLOCK_SIZE)bsize);
+    const int ctx = cc_partition_plane_context(enc_ctx, mi_row, mi_col, (BLOCK_SIZE)bsize);
     aom_cdf_prob *partition_cdf = ec_ctx->partition_cdf[ctx];
     if (!has_rows && has_cols) {
         aom_cdf_prob cdf[2];
         partition_gather_vert_alike(cdf, partition_cdf, (BLOCK_SIZE)bsize);
-        aom_write_symbol(ccAv1->w, (p == PARTITION_SPLIT) ? 1 : 0, cdf, 2);
+        aom_write_symbol(enc_ctx->w, (p == PARTITION_SPLIT) ? 1 : 0, cdf, 2);
     } else if (has_rows && !has_cols) {
         aom_cdf_prob cdf[2];
         partition_gather_horz_alike(cdf, partition_cdf, (BLOCK_SIZE)bsize);
-        aom_write_symbol(ccAv1->w, (p == PARTITION_SPLIT) ? 1 : 0, cdf, 2);
+        aom_write_symbol(enc_ctx->w, (p == PARTITION_SPLIT) ? 1 : 0, cdf, 2);
     } else {
-        aom_write_symbol(ccAv1->w, p, partition_cdf, partition_cdf_length((BLOCK_SIZE)bsize));
+        aom_write_symbol(enc_ctx->w, p, partition_cdf, partition_cdf_length((BLOCK_SIZE)bsize));
     }
 }
 #define WRITE_REF_BIT(bname, pname) \
-  aom_write_symbol(ccAv1->w, bname, cc_av1_get_pred_cdf_##pname(ccAv1), 2)
+  aom_write_symbol(enc_ctx->w, bname, cc_av1_get_pred_cdf_##pname(enc_ctx), 2)
 
-static int cc_av1_get_pred_context_single_ref_p1(const ccAv1_s *ccAv1) {
-  const uint8_t *const ref_counts = &ccAv1->neighbors_ref_counts[0];
+static int cc_av1_get_pred_context_single_ref_p1(const cc_encoder_state_t *enc_ctx) {
+  const uint8_t *const ref_counts = &enc_ctx->neighbors_ref_counts[0];
 
   // Count of forward reference frames
   const int fwd_count = ref_counts[LAST_FRAME] + ref_counts[LAST2_FRAME] +
@@ -852,8 +852,8 @@ static int cc_av1_get_pred_context_single_ref_p1(const ccAv1_s *ccAv1) {
   assert(pred_context >= 0 && pred_context < REF_CONTEXTS);
   return pred_context;
 }
-static int cc_get_pred_context_ll2_or_l3gld(const ccAv1_s *ccAv1) {
-  const uint8_t *const ref_counts = &ccAv1->neighbors_ref_counts[0];
+static int cc_get_pred_context_ll2_or_l3gld(const cc_encoder_state_t *enc_ctx) {
+  const uint8_t *const ref_counts = &enc_ctx->neighbors_ref_counts[0];
 
   // Count of LAST + LAST2
   const int last_last2_count = ref_counts[LAST_FRAME] + ref_counts[LAST2_FRAME];
@@ -868,8 +868,8 @@ static int cc_get_pred_context_ll2_or_l3gld(const ccAv1_s *ccAv1) {
   assert(pred_context >= 0 && pred_context < REF_CONTEXTS);
   return pred_context;
 }
-static int cc_get_pred_context_last_or_last2(const ccAv1_s *ccAv1) {
-  const uint8_t *const ref_counts = &ccAv1->neighbors_ref_counts[0];
+static int cc_get_pred_context_last_or_last2(const cc_encoder_state_t *enc_ctx) {
+  const uint8_t *const ref_counts = &enc_ctx->neighbors_ref_counts[0];
 
   // Count of LAST
   const int last_count = ref_counts[LAST_FRAME];
@@ -882,34 +882,34 @@ static int cc_get_pred_context_last_or_last2(const ccAv1_s *ccAv1) {
   assert(pred_context >= 0 && pred_context < REF_CONTEXTS);
   return pred_context;
 }
-static int cc_av1_get_pred_context_single_ref_p3(const ccAv1_s *ccAv1) {
-  return cc_get_pred_context_ll2_or_l3gld(ccAv1);
+static int cc_av1_get_pred_context_single_ref_p3(const cc_encoder_state_t *enc_ctx) {
+  return cc_get_pred_context_ll2_or_l3gld(enc_ctx);
 }
-static int cc_av1_get_pred_context_single_ref_p4(const ccAv1_s *ccAv1) {
-  return cc_get_pred_context_last_or_last2(ccAv1);
+static int cc_av1_get_pred_context_single_ref_p4(const cc_encoder_state_t *enc_ctx) {
+  return cc_get_pred_context_last_or_last2(enc_ctx);
 }
 
 static INLINE aom_cdf_prob *cc_av1_get_pred_cdf_single_ref_p1(
-    const ccAv1_s *ccAv1) {
-  return ccAv1->tile_ctx
-      ->single_ref_cdf[cc_av1_get_pred_context_single_ref_p1(ccAv1)][0];
+    const cc_encoder_state_t *enc_ctx) {
+  return enc_ctx->tile_ctx
+      ->single_ref_cdf[cc_av1_get_pred_context_single_ref_p1(enc_ctx)][0];
 }
 
 static INLINE aom_cdf_prob *cc_av1_get_pred_cdf_single_ref_p3(
-    const ccAv1_s *ccAv1) {
-  return ccAv1->tile_ctx
-      ->single_ref_cdf[cc_av1_get_pred_context_single_ref_p3(ccAv1)][2];
+    const cc_encoder_state_t *enc_ctx) {
+  return enc_ctx->tile_ctx
+      ->single_ref_cdf[cc_av1_get_pred_context_single_ref_p3(enc_ctx)][2];
 }
 static INLINE aom_cdf_prob *cc_av1_get_pred_cdf_single_ref_p4(
-    const ccAv1_s *ccAv1) {
-  return ccAv1->tile_ctx
-      ->single_ref_cdf[cc_av1_get_pred_context_single_ref_p4(ccAv1)][3];
+    const cc_encoder_state_t *enc_ctx) {
+  return enc_ctx->tile_ctx
+      ->single_ref_cdf[cc_av1_get_pred_context_single_ref_p4(enc_ctx)][3];
 }
 
-void cc_write_ref_frames(ccAv1_s *ccAv1,int block_x,int block_y,int bsize)
+void cc_write_ref_frames(cc_encoder_state_t *enc_ctx,int block_x,int block_y,int bsize)
 {
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO *mbmi = enc_ctx->mi_grid_base[p4x4];
 
     const int bit0 = (mbmi->ref_frame[0] <= ALTREF_FRAME &&
                       mbmi->ref_frame[0] >= BWDREF_FRAME);
@@ -924,31 +924,31 @@ void cc_write_ref_frames(ccAv1_s *ccAv1,int block_x,int block_y,int bsize)
       WRITE_REF_BIT(bit3, single_ref_p4);
     } else{
         const int bit4 = (mbmi->ref_frame[0] == GOLDEN_FRAME);
-        const int l3c = ccAv1->neighbors_ref_counts[LAST3_FRAME];
-        const int gc = ccAv1->neighbors_ref_counts[GOLDEN_FRAME];
+        const int l3c = enc_ctx->neighbors_ref_counts[LAST3_FRAME];
+        const int gc = enc_ctx->neighbors_ref_counts[GOLDEN_FRAME];
         const int p5_ctx = (l3c == gc) ? 1 : ((l3c < gc) ? 0 : 2);
-        aom_write_symbol(ccAv1->w, bit4, ccAv1->tile_ctx->single_ref_cdf[p5_ctx][4], 2);
+        aom_write_symbol(enc_ctx->w, bit4, enc_ctx->tile_ctx->single_ref_cdf[p5_ctx][4], 2);
     }
 
 }
-void cc_write_inter_mode(ccAv1_s *ccAv1,int block_x,int block_y,int bsize,int16_t mode_ctx  )
+void cc_write_inter_mode(cc_encoder_state_t *enc_ctx,int block_x,int block_y,int bsize,int16_t mode_ctx  )
 {
     
     const int16_t newmv_ctx = mode_ctx & NEWMV_CTX_MASK;
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
+    int p4x4=((block_x)>>2)+((block_y)>>2)*enc_ctx->mi_grid_base_stride;
+    MB_MODE_INFO * mbmi = enc_ctx->mi_grid_base[p4x4];
     PREDICTION_MODE mode = mbmi->mode;
 
-    aom_write_symbol(ccAv1->w, mode != NEWMV, ccAv1->tile_ctx->newmv_cdf[newmv_ctx], 2);
+    aom_write_symbol(enc_ctx->w, mode != NEWMV, enc_ctx->tile_ctx->newmv_cdf[newmv_ctx], 2);
 
     if (mode != NEWMV) {
       const int16_t zeromv_ctx =
           (mode_ctx >> GLOBALMV_OFFSET) & GLOBALMV_CTX_MASK;
-      aom_write_symbol(ccAv1->w, mode != GLOBALMV, ccAv1->tile_ctx->zeromv_cdf[zeromv_ctx], 2);
+      aom_write_symbol(enc_ctx->w, mode != GLOBALMV, enc_ctx->tile_ctx->zeromv_cdf[zeromv_ctx], 2);
 
       if (mode != GLOBALMV) {
         int16_t refmv_ctx = (mode_ctx >> REFMV_OFFSET) & REFMV_CTX_MASK;
-        aom_write_symbol(ccAv1->w, mode != NEARESTMV, ccAv1->tile_ctx->refmv_cdf[refmv_ctx], 2);
+        aom_write_symbol(enc_ctx->w, mode != NEARESTMV, enc_ctx->tile_ctx->refmv_cdf[refmv_ctx], 2);
       }
     }
 

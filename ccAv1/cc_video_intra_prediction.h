@@ -3,6 +3,6 @@
 
 #include "cc_video_enc.h"
 
-int intra_prediction(int block_x, int block_y, int block_size, ccAv1_s *ccAv1);
+int cc_intra_block_prediction(int block_x, int block_y, int block_size, cc_encoder_state_t *enc);
 
 #endif /* CC_VIDEO_INTRA_PREDICTION_H_ */

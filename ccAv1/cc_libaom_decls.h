@@ -24,7 +24,7 @@ extern const nmv_context default_nmv_context;
 void delta_encode_palette_colors(const int *colors, int num, int bit_depth, int min_val, aom_writer *w);
 void enc_calc_subpel_params(const MV *const src_mv, InterPredParams *const inter_pred_params, uint8_t **pre, SubpelParams *subpel_params, int *src_stride);
 void encode_mv_component(aom_writer *w, int comp, nmv_component *mvcomp, MvSubpelPrecision precision);
-BLOCK_SIZE getBsize(int block_size);
+BLOCK_SIZE cc_get_bsize(int block_size);
 int get_q_ctx(int q);
 int get_refresh_idx(RefFrameMapPair ref_frame_map_pairs[REF_FRAMES], int update_arf, int cur_frame_disp);
 extern const uint32_t horz_filter_length_chroma[TX_SIZES_ALL][TX_SIZES_ALL];

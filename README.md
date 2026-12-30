@@ -298,6 +298,16 @@ It caches reference suites by binary SHA256 and parameters under `build/compress
 | `ccAv1i.xcodeproj/` | Xcode project (`ccAv1i` scheme) |
 | `docs/` | Historical development reports and audits |
 
+## Coding conventions
+
+Custom encoder code (`ccAv1/`, `ccAv1/cli.c`, `ccav1i.h`) follows these conventions; bundled upstream libaom files (`av1/`, `common/`) retain libaom's own `av1_`/`aom_` conventions:
+
+- **Functions**: internal functions use `cc_` + `snake_case`; public C API functions use `ccav1_` + `snake_case` (`ccav1_encode_frame`, ...). Only the CLI entry point is named `main`.
+- **Types and structs**: internal struct/typedef types use `cc_..._t` (`cc_encoder_state_t`, `cc_rdo_scratch_t`); struct tags do not start with `_` (reserved in C). Public API types use `ccav1_` (`ccav1_config`, `ccav1_packet`, `ccav1_status`).
+- **Variables and parameters**: snake_case with descriptive names (`cur_yuv`, `recon_yuv`, `sb_width`, `input_yuv_buf`); no Hungarian prefixes (`p...`/`ucp...`) and no mixed camelCase. File-scope and local identifiers do not start with `_`.
+- **Linkage and headers**: file-local helpers are `static` with a file-local forward prototype where needed; cross-file internal functions are declared in headers (verified with `-Wmissing-prototypes` reporting zero warnings in `ccAv1/`). Every header has an include guard and compiles standalone. The CLI file depends on `ccav1i.h` and `common/` helpers, not on internal encoder structs.
+- **Return and runtime rules**: public functions return `ccav1_status` (`CCAV1_OK = 0` on success, negative codes on failure); `void` helpers are used where no status is produced. Encoder decisions are deterministic (no `rand()`/`srand()`). Dead `if (1)`/`if (0)` wrappers and large commented-out dead code blocks are removed.
+
 ## License and upstream provenance
 
 - Licensed under the **BSD 2-Clause License** (`LICENSE`), with the **Alliance for Open Media Patent License 1.0** (`PATENTS`).

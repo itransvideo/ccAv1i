@@ -10,7 +10,6 @@
 #include "aom_dsp/bitwriter_buffer.h"
 #include "av1/common/token_cdfs.h"
 #include "av1/common/entropy.h"
-#include "common/args.h"
 
 #include "cc_video_enc.h"
 #include "cc_video_intra_prediction.h"
@@ -20,25 +19,25 @@
 #include "cc_bitrate_control.h"
 #include "cc_libaom_decls.h"
 
-static void ccav1_loop_filter_init(ccAv1_s *pccAv1);
+static void cc_loop_filter_init(cc_encoder_state_t *owner_ctx);
 
-static void cc_init_seq_coding_tools(ccAv1_s *pccAv1);
+static void cc_init_seq_coding_tools(cc_encoder_state_t *owner_ctx);
 
-static void cc_clear_context(ccAv1_s* pccAv1);
-static int cc_encode_create_frame( ccAv1_frame_s **pframe, int width, int height, int padding );
-static void cc_av1_default_coef_probs(ccAv1_s *ccAv1);
-static void cc_zero_left_context(ccAv1_s *ccAv1);
-static void cc_zero_above_context(ccAv1_s *ccAv1, int mi_col_start, int mi_col_end, const int tile_row);
-static int cc_encode_SB(int block_x, int block_y, int block_size, ccAv1_s *ccAv1);
-
-
+static void cc_clear_context(cc_encoder_state_t* owner_ctx);
+static int cc_encode_create_frame( cc_frame_buf_t **pframe, int width, int height, int padding );
+static void cc_av1_default_coef_probs(cc_encoder_state_t *enc_ctx);
+static void cc_zero_left_context(cc_encoder_state_t *enc_ctx);
+static void cc_zero_above_context(cc_encoder_state_t *enc_ctx, int mi_col_start, int mi_col_end, const int tile_row);
+static int cc_encode_sb(int block_x, int block_y, int block_size, cc_encoder_state_t *enc_ctx);
 
 
 
 
 
 
-BLOCK_SIZE getBsize(int block_size)
+
+
+BLOCK_SIZE cc_get_bsize(int block_size)
 {
     BLOCK_SIZE bsize = BLOCK_INVALID;
     switch(block_size){
@@ -62,16 +61,16 @@ BLOCK_SIZE getBsize(int block_size)
     return bsize;
 }
 
-static int cc_encode_SB(int block_x, int block_y, int block_size, ccAv1_s *ccAv1)
+static int cc_encode_sb(int block_x, int block_y, int block_size, cc_encoder_state_t *enc_ctx)
 {
     const int mi_row = block_y >> 2;
     const int mi_col = block_x >> 2;
-    if (mi_row >= ccAv1->mi_height || mi_col >= ccAv1->mi_width) return 0;
+    if (mi_row >= enc_ctx->mi_height || mi_col >= enc_ctx->mi_width) return 0;
 
-    const BLOCK_SIZE bsize = getBsize(block_size);
+    const BLOCK_SIZE bsize = cc_get_bsize(block_size);
     const int full_mi = mi_size_wide[bsize];
-    const int full_rows = (mi_row + full_mi) <= ccAv1->mi_height;
-    const int full_cols = (mi_col + full_mi) <= ccAv1->mi_width;
+    const int full_rows = (mi_row + full_mi) <= enc_ctx->mi_height;
+    const int full_cols = (mi_col + full_mi) <= enc_ctx->mi_width;
 
     PARTITION_TYPE partition = PARTITION_NONE;
     if (bsize < BLOCK_8X8) {
@@ -79,28 +78,28 @@ static int cc_encode_SB(int block_x, int block_y, int block_size, ccAv1_s *ccAv1
     } else if (!full_rows || !full_cols) {
         partition = PARTITION_SPLIT;
     } else if (block_size >= 16) {
-        partition = cc_get_partition_bySearch_Depth_First(block_x, block_y, block_size, ccAv1);
+        partition = cc_get_partition_depth_first(block_x, block_y, block_size, enc_ctx);
     } else {
         partition = PARTITION_NONE;
     }
 
-    cc_write_partition(ccAv1, partition, block_x, block_y, bsize);
+    cc_write_partition(enc_ctx, partition, block_x, block_y, bsize);
     if (partition == PARTITION_SPLIT) {
         const int sub = block_size >> 1;
         for (int j = 0; j < 2; ++j)
             for (int i = 0; i < 2; ++i)
-                cc_encode_SB(block_x + i * sub, block_y + j * sub, sub, ccAv1);
+                cc_encode_sb(block_x + i * sub, block_y + j * sub, sub, enc_ctx);
     } else {
-        cc_encode_block(block_x, block_y, block_size, ccAv1);
+        cc_encode_block(block_x, block_y, block_size, enc_ctx);
     }
-    cc_update_partition_context_part(ccAv1, mi_row, mi_col, bsize, partition);
+    cc_update_partition_context_part(enc_ctx, mi_row, mi_col, bsize, partition);
     return 0;
 }
 
-static void cc_zero_above_context(ccAv1_s *ccAv1,
+static void cc_zero_above_context(cc_encoder_state_t *enc_ctx,
                           int mi_col_start, int mi_col_end,
                           const int tile_row) {
-  const SequenceHeader *const seq_params =&(ccAv1->seq_params);
+  const SequenceHeader *const seq_params =&(enc_ctx->seq_params);
   const int num_planes = 3;
   const int width = mi_col_end - mi_col_start;
   const int aligned_width =
@@ -109,7 +108,7 @@ static void cc_zero_above_context(ccAv1_s *ccAv1,
   const int width_y = aligned_width;
   const int offset_uv = offset_y >> seq_params->subsampling_x;
   const int width_uv = width_y >> seq_params->subsampling_x;
-  CommonContexts *const above_contexts = &ccAv1->above_contexts;
+  CommonContexts *const above_contexts = &enc_ctx->above_contexts;
 
   av1_zero_array(above_contexts->entropy[0][tile_row] + offset_y, width_y);
   if (num_planes > 1) {
@@ -131,164 +130,164 @@ static void cc_zero_above_context(ccAv1_s *ccAv1,
   memset(above_contexts->txfm[tile_row] + mi_col_start,
          tx_size_wide[TX_SIZES_LARGEST], aligned_width * sizeof(TXFM_CONTEXT));
 }
- static void cc_zero_left_context(ccAv1_s *ccAv1) {
-  av1_zero(ccAv1->left_entropy_context);
-  av1_zero(ccAv1->left_partition_context);
+ static void cc_zero_left_context(cc_encoder_state_t *enc_ctx) {
+  av1_zero(enc_ctx->left_entropy_context);
+  av1_zero(enc_ctx->left_partition_context);
 
-  memset(ccAv1->left_txfm_context_buffer, tx_size_high[TX_SIZES_LARGEST],
-         sizeof(ccAv1->left_txfm_context_buffer));
+  memset(enc_ctx->left_txfm_context_buffer, tx_size_high[TX_SIZES_LARGEST],
+         sizeof(enc_ctx->left_txfm_context_buffer));
 }
-static void cc_av1_default_coef_probs(ccAv1_s *ccAv1) {
-  const int index = get_q_ctx(ccAv1->quant_params.base_qindex);
+static void cc_av1_default_coef_probs(cc_encoder_state_t *enc_ctx) {
+  const int index = get_q_ctx(enc_ctx->quant_params.base_qindex);
 #if CONFIG_ENTROPY_STATS
   cm->coef_cdf_category = index;
 #endif
 
-  av1_copy(ccAv1->fc->txb_skip_cdf, av1_default_txb_skip_cdfs[index]);
-  av1_copy(ccAv1->fc->eob_extra_cdf, av1_default_eob_extra_cdfs[index]);
-  av1_copy(ccAv1->fc->dc_sign_cdf, av1_default_dc_sign_cdfs[index]);
-  av1_copy(ccAv1->fc->coeff_br_cdf, av1_default_coeff_lps_multi_cdfs[index]);
-  av1_copy(ccAv1->fc->coeff_base_cdf, av1_default_coeff_base_multi_cdfs[index]);
-  av1_copy(ccAv1->fc->coeff_base_eob_cdf,
+  av1_copy(enc_ctx->fc->txb_skip_cdf, av1_default_txb_skip_cdfs[index]);
+  av1_copy(enc_ctx->fc->eob_extra_cdf, av1_default_eob_extra_cdfs[index]);
+  av1_copy(enc_ctx->fc->dc_sign_cdf, av1_default_dc_sign_cdfs[index]);
+  av1_copy(enc_ctx->fc->coeff_br_cdf, av1_default_coeff_lps_multi_cdfs[index]);
+  av1_copy(enc_ctx->fc->coeff_base_cdf, av1_default_coeff_base_multi_cdfs[index]);
+  av1_copy(enc_ctx->fc->coeff_base_eob_cdf,
            av1_default_coeff_base_eob_multi_cdfs[index]);
-  av1_copy(ccAv1->fc->eob_flag_cdf16, av1_default_eob_multi16_cdfs[index]);
-  av1_copy(ccAv1->fc->eob_flag_cdf32, av1_default_eob_multi32_cdfs[index]);
-  av1_copy(ccAv1->fc->eob_flag_cdf64, av1_default_eob_multi64_cdfs[index]);
-  av1_copy(ccAv1->fc->eob_flag_cdf128, av1_default_eob_multi128_cdfs[index]);
-  av1_copy(ccAv1->fc->eob_flag_cdf256, av1_default_eob_multi256_cdfs[index]);
-  av1_copy(ccAv1->fc->eob_flag_cdf512, av1_default_eob_multi512_cdfs[index]);
-  av1_copy(ccAv1->fc->eob_flag_cdf1024, av1_default_eob_multi1024_cdfs[index]);
+  av1_copy(enc_ctx->fc->eob_flag_cdf16, av1_default_eob_multi16_cdfs[index]);
+  av1_copy(enc_ctx->fc->eob_flag_cdf32, av1_default_eob_multi32_cdfs[index]);
+  av1_copy(enc_ctx->fc->eob_flag_cdf64, av1_default_eob_multi64_cdfs[index]);
+  av1_copy(enc_ctx->fc->eob_flag_cdf128, av1_default_eob_multi128_cdfs[index]);
+  av1_copy(enc_ctx->fc->eob_flag_cdf256, av1_default_eob_multi256_cdfs[index]);
+  av1_copy(enc_ctx->fc->eob_flag_cdf512, av1_default_eob_multi512_cdfs[index]);
+  av1_copy(enc_ctx->fc->eob_flag_cdf1024, av1_default_eob_multi1024_cdfs[index]);
 }
 
 int cc_encode_frame(
-    ccAv1_s *ccAv1,
+    cc_encoder_state_t *enc_ctx,
     uint8_t *output_frame_data
 )
 {
     int err = 0;
-    int SB_size=ccAv1->SB_size;
-    int width =ccAv1->width;
-    int height = ccAv1->height;
+    int sb_size=enc_ctx->sb_size;
+    int width =enc_ctx->width;
+    int height = enc_ctx->height;
     
-    ccAv1->SB_width= (int)(width/SB_size)+((width%SB_size)>0);
-    ccAv1->SB_height= (int)(height/SB_size)+((height%SB_size)>0);
-    ccAv1->encoding_stage = 1;
+    enc_ctx->sb_width= (int)(width/sb_size)+((width%sb_size)>0);
+    enc_ctx->sb_height= (int)(height/sb_size)+((height%sb_size)>0);
+    enc_ctx->encoding_stage = 1;
     
-    cc_clear_context(ccAv1);
+    cc_clear_context(enc_ctx);
 
     // init frame level
-    cc_zero_above_context(ccAv1,0,ccAv1->mi_width,0);
-    const int primary_is_none = (ccAv1->features.primary_ref_frame == PRIMARY_REF_NONE) ||
-                                (ccAv1->current_frame.frame_type == KEY_FRAME);
+    cc_zero_above_context(enc_ctx,0,enc_ctx->mi_width,0);
+    const int primary_is_none = (enc_ctx->features.primary_ref_frame == PRIMARY_REF_NONE) ||
+                                (enc_ctx->current_frame.frame_type == KEY_FRAME);
     if (primary_is_none)
     {
-        cc_av1_default_coef_probs(ccAv1);
-        av1_init_mode_probs(ccAv1->fc);
-        ccAv1->fc->nmvc = default_nmv_context;
-        ccAv1->fc->ndvc = default_nmv_context;
-        av1_reset_cdf_symbol_counters(ccAv1->fc);
-        ccAv1->fc->initialized = 1;
-        if (ccAv1->default_frame_context != NULL)
-            *ccAv1->default_frame_context = *ccAv1->fc;
+        cc_av1_default_coef_probs(enc_ctx);
+        av1_init_mode_probs(enc_ctx->fc);
+        enc_ctx->fc->nmvc = default_nmv_context;
+        enc_ctx->fc->ndvc = default_nmv_context;
+        av1_reset_cdf_symbol_counters(enc_ctx->fc);
+        enc_ctx->fc->initialized = 1;
+        if (enc_ctx->default_frame_context != NULL)
+            *enc_ctx->default_frame_context = *enc_ctx->fc;
     }
     else
     {
-        int map_idx = ccAv1->remapped_ref_idx[ccAv1->features.primary_ref_frame];
-        RefCntBuffer *pbuf = (map_idx >= 0 && map_idx < REF_FRAMES) ? ccAv1->ref_frame_map[map_idx] : NULL;
+        int map_idx = enc_ctx->remapped_ref_idx[enc_ctx->features.primary_ref_frame];
+        RefCntBuffer *pbuf = (map_idx >= 0 && map_idx < REF_FRAMES) ? enc_ctx->ref_frame_map[map_idx] : NULL;
         if (pbuf != NULL) {
-            *ccAv1->fc = pbuf->frame_context;
+            *enc_ctx->fc = pbuf->frame_context;
         } else {
-            cc_av1_default_coef_probs(ccAv1);
-            av1_init_mode_probs(ccAv1->fc);
-            ccAv1->fc->nmvc = default_nmv_context;
-            ccAv1->fc->ndvc = default_nmv_context;
+            cc_av1_default_coef_probs(enc_ctx);
+            av1_init_mode_probs(enc_ctx->fc);
+            enc_ctx->fc->nmvc = default_nmv_context;
+            enc_ctx->fc->ndvc = default_nmv_context;
         }
-        ccAv1->fc->initialized = 1;
+        enc_ctx->fc->initialized = 1;
     }
-    if(ccAv1->current_frame.frame_type == KEY_FRAME)
+    if(enc_ctx->current_frame.frame_type == KEY_FRAME)
     {
-        if (ccAv1->cur_frame) ccAv1->cur_frame->pyramid_level = 1;
+        if (enc_ctx->cur_frame) enc_ctx->cur_frame->pyramid_level = 1;
     }
     else
     {
-        cc_av1_scale_references(ccAv1);
-        if (ccAv1->cur_frame) ccAv1->cur_frame->pyramid_level = 1;
+        cc_av1_scale_references(enc_ctx);
+        if (enc_ctx->cur_frame) enc_ctx->cur_frame->pyramid_level = 1;
     }
-    ccAv1->cur_frame->display_order_hint = ccAv1->frame_number;
-    set_default_lf_deltas(&ccAv1->lf);
+    enc_ctx->cur_frame->display_order_hint = enc_ctx->frame_number;
+    set_default_lf_deltas(&enc_ctx->lf);
 
 
 //    ccAv1->current_frame.refresh_frame_flags = 2;
-    ccAv1->tile_ctx = ccAv1->fc;
-    if (ccAv1->fast_mode && ccAv1->rdo_scratch) {
-        CCRdoScratch *frs = (CCRdoScratch *)ccAv1->rdo_scratch;
+    enc_ctx->tile_ctx = enc_ctx->fc;
+    if (enc_ctx->fast_mode && enc_ctx->rdo_scratch) {
+        cc_rdo_scratch_t *frs = (cc_rdo_scratch_t *)enc_ctx->rdo_scratch;
         memset(frs->pred_key, 0, sizeof(frs->pred_key));
         memset(frs->sl_cache, 0, sizeof(frs->sl_cache));
     }
-    if (ccAv1->rdo_scratch) {
-        CCRdoScratch *rs_init = (CCRdoScratch *)ccAv1->rdo_scratch;
+    if (enc_ctx->rdo_scratch) {
+        cc_rdo_scratch_t *rs_init = (cc_rdo_scratch_t *)enc_ctx->rdo_scratch;
         for (int i = 0; i < 512; ++i) rs_init->pred_key[i].ref_img = NULL;
         for (int i = 0; i < 32; ++i) rs_init->sl_cache[i].ref_img = NULL;
     }
 
-    if (ccAv1->w == NULL) ccAv1->w = (aom_writer *)aom_calloc(1, sizeof(aom_writer));
-    aom_start_encode(ccAv1->w, output_frame_data);
-    ccAv1->w->allow_update_cdf = 1;
+    if (enc_ctx->w == NULL) enc_ctx->w = (aom_writer *)aom_calloc(1, sizeof(aom_writer));
+    aom_start_encode(enc_ctx->w, output_frame_data);
+    enc_ctx->w->allow_update_cdf = 1;
     
-    for(int j=0;j<ccAv1->SB_height;j++){
-        cc_zero_left_context(ccAv1);
+    for(int j=0;j<enc_ctx->sb_height;j++){
+        cc_zero_left_context(enc_ctx);
 
-        for (int i=0;i<ccAv1->SB_width;i++){
-            ccAv1->pccAv1_SB->SB_size=SB_size;
-            ccAv1->pccAv1_SB->sb_x=i;
-            ccAv1->pccAv1_SB->sb_y=j;
-            ccAv1->pccAv1_SB->pixel_offset[0] =
-            ccAv1->pccAv1_SB->pixel_offset[1] =
-            ccAv1->pccAv1_SB->pixel_offset[2] = 0;
+        for (int i=0;i<enc_ctx->sb_width;i++){
+            enc_ctx->sb_info->sb_size=sb_size;
+            enc_ctx->sb_info->sb_x=i;
+            enc_ctx->sb_info->sb_y=j;
+            enc_ctx->sb_info->pixel_offset[0] =
+            enc_ctx->sb_info->pixel_offset[1] =
+            enc_ctx->sb_info->pixel_offset[2] = 0;
             
-            cc_analysis_SB(i*SB_size,j*SB_size,SB_size,ccAv1);
-            cc_encode_SB(i*SB_size,j*SB_size,SB_size,ccAv1);
+            cc_analysis_sb(i*sb_size,j*sb_size,sb_size,enc_ctx);
+            cc_encode_sb(i*sb_size,j*sb_size,sb_size,enc_ctx);
         }
     }
     
-    if ((ccAv1->lf.filter_level[0] || ccAv1->lf.filter_level[1])){
-        cc_loop_filter_frame(ccAv1);
+    if ((enc_ctx->lf.filter_level[0] || enc_ctx->lf.filter_level[1])){
+        cc_loop_filter_frame(enc_ctx);
     }
-    aom_stop_encode(ccAv1->w);
-    av1_reset_cdf_symbol_counters(ccAv1->fc);
-    if (ccAv1->cur_frame != NULL) {
-        ccAv1->cur_frame->frame_context = *ccAv1->fc;
-        ccAv1->cur_frame->frame_context.initialized = 1;
+    aom_stop_encode(enc_ctx->w);
+    av1_reset_cdf_symbol_counters(enc_ctx->fc);
+    if (enc_ctx->cur_frame != NULL) {
+        enc_ctx->cur_frame->frame_context = *enc_ctx->fc;
+        enc_ctx->cur_frame->frame_context.initialized = 1;
     }
     
-    if(ccAv1->current_frame.frame_type != KEY_FRAME)
+    if(enc_ctx->current_frame.frame_type != KEY_FRAME)
     {
-        cc_release_scaled_references(ccAv1);
+        cc_release_scaled_references(enc_ctx);
     }
-    cc_refresh_reference_frames(ccAv1);
+    cc_refresh_reference_frames(enc_ctx);
     for (int slot = 0; slot < REF_FRAMES; ++slot) {
-        if ((ccAv1->current_frame.refresh_frame_flags >> slot) & 1) {
-            ccAv1_frame_s *dst_ref = ccAv1->ref_frame_bufs[slot];
+        if ((enc_ctx->current_frame.refresh_frame_flags >> slot) & 1) {
+            cc_frame_buf_t *dst_ref = enc_ctx->ref_frame_bufs[slot];
             for (int p = 0; p < 3; ++p) {
-                memcpy(dst_ref->pYUV[p], ccAv1->pRecon_frame->pYUV[p],
-                       ccAv1->pRecon_frame->stride[p] * (ccAv1->pRecon_frame->height[p] + 2 * ccAv1->pRecon_frame->padding[p]));
+                memcpy(dst_ref->yuv[p], enc_ctx->recon_yuv->yuv[p],
+                       enc_ctx->recon_yuv->stride[p] * (enc_ctx->recon_yuv->height[p] + 2 * enc_ctx->recon_yuv->padding[p]));
             }
             cc_frame_padding(dst_ref);
         }
     }
-    cc_update_fb_of_context_type(ccAv1);
+    cc_update_fb_of_context_type(enc_ctx);
 
     return err;
 }
 
 static int cc_encode_create_frame(
-    ccAv1_frame_s **pframe,
+    cc_frame_buf_t **pframe,
     int width,
     int height,
     int padding
 )
 {
-    *pframe = (ccAv1_frame_s*)malloc(sizeof(ccAv1_frame_s));
+    *pframe = (cc_frame_buf_t*)malloc(sizeof(cc_frame_buf_t));
     (*pframe)->width[0] = width;
     (*pframe)->height[0] = height;
     (*pframe)->padding[0] = padding;
@@ -300,17 +299,17 @@ static int cc_encode_create_frame(
     (*pframe)->stride[2] = (*pframe)->width[2]+2*(*pframe)->padding[2];
 
     for(int i=0;i<3;i++){
-        (*pframe)->pYUV[i] = (unsigned char*)malloc((*pframe)->stride[i]*((*pframe)->height[i]+2*(*pframe)->padding[i]));
-        (*pframe)->frame[i] = (*pframe)->pYUV[i]+((*pframe)->padding[i])*((*pframe)->stride[i]+1);
-        memset((*pframe)->pYUV[i] ,128,(*pframe)->stride[i]*((*pframe)->height[i]+2*(*pframe)->padding[i]));
+        (*pframe)->yuv[i] = (unsigned char*)malloc((*pframe)->stride[i]*((*pframe)->height[i]+2*(*pframe)->padding[i]));
+        (*pframe)->frame[i] = (*pframe)->yuv[i]+((*pframe)->padding[i])*((*pframe)->stride[i]+1);
+        memset((*pframe)->yuv[i] ,128,(*pframe)->stride[i]*((*pframe)->height[i]+2*(*pframe)->padding[i]));
     }
     return 0;
 }
-static void cc_clear_context(ccAv1_s* pccAv1)
+static void cc_clear_context(cc_encoder_state_t* owner_ctx)
 {
-    CoeffBufferPool *coeff_buf_pool = &pccAv1->coeff_buffer_pool;
-    const int num_sb_rows = CEIL_POWER_OF_TWO(pccAv1->width, 6);
-    const int num_sb_cols = CEIL_POWER_OF_TWO(pccAv1->height, 6);
+    CoeffBufferPool *coeff_buf_pool = &owner_ctx->coeff_buffer_pool;
+    const int num_sb_rows = CEIL_POWER_OF_TWO(owner_ctx->width, 6);
+    const int num_sb_cols = CEIL_POWER_OF_TWO(owner_ctx->height, 6);
     const int size = num_sb_rows * num_sb_cols;
     const int num_planes = 3;
     const int subsampling_x = 1;
@@ -328,16 +327,16 @@ static void cc_clear_context(ccAv1_s* pccAv1)
     memset(coeff_buf_pool->entropy_ctx,0,sizeof(*coeff_buf_pool->entropy_ctx) *
                                num_tcoeffs / txb_unit_size);
     
-    for(int i=0;i<(pccAv1->mi_width)*(pccAv1->mi_height);i++)
+    for(int i=0;i<(owner_ctx->mi_width)*(owner_ctx->mi_height);i++)
     {
-        memset(pccAv1->mi_grid_base[i],0,sizeof(MB_MODE_INFO));
+        memset(owner_ctx->mi_grid_base[i],0,sizeof(MB_MODE_INFO));
     }
 
 }
-static void cc_alloc_txb_buf(ccAv1_s *pccAv1) {
-  CoeffBufferPool *coeff_buf_pool = &pccAv1->coeff_buffer_pool;
-  const int num_sb_rows = CEIL_POWER_OF_TWO(pccAv1->width, 6);
-  const int num_sb_cols = CEIL_POWER_OF_TWO(pccAv1->height, 6);
+static void cc_alloc_txb_buf(cc_encoder_state_t *owner_ctx) {
+  CoeffBufferPool *coeff_buf_pool = &owner_ctx->coeff_buffer_pool;
+  const int num_sb_rows = CEIL_POWER_OF_TWO(owner_ctx->width, 6);
+  const int num_sb_cols = CEIL_POWER_OF_TWO(owner_ctx->height, 6);
   const int size = num_sb_rows * num_sb_cols;
   const int num_planes = 3;
   const int subsampling_x = 1;
@@ -351,8 +350,8 @@ static void cc_alloc_txb_buf(ccAv1_s *pccAv1) {
   const int txb_unit_size = TX_SIZE_W_MIN * TX_SIZE_H_MIN;
 
   // TODO(jingning): This should be further reduced.
-  pccAv1->coeff_buffer_base=
-                  aom_malloc(sizeof(*pccAv1->coeff_buffer_base) * size);
+  owner_ctx->coeff_buffer_base=
+                  aom_malloc(sizeof(*owner_ctx->coeff_buffer_base) * size);
   coeff_buf_pool->tcoeff=
       aom_memalign(32, sizeof(*coeff_buf_pool->tcoeff) * num_tcoeffs);
   coeff_buf_pool->eobs=
@@ -368,16 +367,16 @@ static void cc_alloc_txb_buf(ccAv1_s *pccAv1) {
     for (int plane = 0; plane < num_planes; plane++) {
       const int max_sb_square =
           (plane == AOM_PLANE_Y) ? luma_max_sb_square : chroma_max_sb_square;
-        pccAv1->coeff_buffer_base[i].tcoeff[plane] = tcoeff_ptr;
-        pccAv1->coeff_buffer_base[i].eobs[plane] = eob_ptr;
-        pccAv1->coeff_buffer_base[i].entropy_ctx[plane] = entropy_ctx_ptr;
+        owner_ctx->coeff_buffer_base[i].tcoeff[plane] = tcoeff_ptr;
+        owner_ctx->coeff_buffer_base[i].eobs[plane] = eob_ptr;
+        owner_ctx->coeff_buffer_base[i].entropy_ctx[plane] = entropy_ctx_ptr;
       tcoeff_ptr += max_sb_square;
       eob_ptr += max_sb_square / txb_unit_size;
       entropy_ctx_ptr += max_sb_square / txb_unit_size;
     }
   }
 }
-static INLINE int does_level_match(int width, int height, double fps,
+static INLINE int cc_does_level_match(int width, int height, double fps,
                                    int lvl_width, int lvl_height,
                                    double lvl_fps, int lvl_dim_mult) {
   const int64_t lvl_luma_pels = lvl_width * lvl_height;
@@ -397,39 +396,39 @@ static void cc_set_bitstream_level_tier(SequenceHeader *const seq_params, int wi
   // Need to add checks for max bit rate, max decoded luma sample rate, header
   // rate, etc. that are not covered by this function.
   AV1_LEVEL level = SEQ_LEVEL_MAX;
-  if (does_level_match(width, height, init_framerate, 512, 288, 30.0, 4)) {
+  if (cc_does_level_match(width, height, init_framerate, 512, 288, 30.0, 4)) {
     level = SEQ_LEVEL_2_0;
-  } else if (does_level_match(width, height, init_framerate, 704, 396, 30.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 704, 396, 30.0,
                               4)) {
     level = SEQ_LEVEL_2_1;
-  } else if (does_level_match(width, height, init_framerate, 1088, 612, 30.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 1088, 612, 30.0,
                               4)) {
     level = SEQ_LEVEL_3_0;
-  } else if (does_level_match(width, height, init_framerate, 1376, 774, 30.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 1376, 774, 30.0,
                               4)) {
     level = SEQ_LEVEL_3_1;
-  } else if (does_level_match(width, height, init_framerate, 2048, 1152, 30.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 2048, 1152, 30.0,
                               3)) {
     level = SEQ_LEVEL_4_0;
-  } else if (does_level_match(width, height, init_framerate, 2048, 1152, 60.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 2048, 1152, 60.0,
                               3)) {
     level = SEQ_LEVEL_4_1;
-  } else if (does_level_match(width, height, init_framerate, 4096, 2176, 30.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 4096, 2176, 30.0,
                               2)) {
     level = SEQ_LEVEL_5_0;
-  } else if (does_level_match(width, height, init_framerate, 4096, 2176, 60.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 4096, 2176, 60.0,
                               2)) {
     level = SEQ_LEVEL_5_1;
-  } else if (does_level_match(width, height, init_framerate, 4096, 2176, 120.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 4096, 2176, 120.0,
                               2)) {
     level = SEQ_LEVEL_5_2;
-  } else if (does_level_match(width, height, init_framerate, 8192, 4352, 30.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 8192, 4352, 30.0,
                               2)) {
     level = SEQ_LEVEL_6_0;
-  } else if (does_level_match(width, height, init_framerate, 8192, 4352, 60.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 8192, 4352, 60.0,
                               2)) {
     level = SEQ_LEVEL_6_1;
-  } else if (does_level_match(width, height, init_framerate, 8192, 4352, 120.0,
+  } else if (cc_does_level_match(width, height, init_framerate, 8192, 4352, 120.0,
                               2)) {
     level = SEQ_LEVEL_6_2;
   }
@@ -452,8 +451,8 @@ static void cc_set_bitstream_level_tier(SequenceHeader *const seq_params, int wi
 }
 #define DEFAULT_EXPLICIT_ORDER_HINT_BITS 7
 
-static void cc_init_seq_coding_tools(ccAv1_s *pccAv1) {
-  SequenceHeader *seq = &pccAv1->seq_params;
+static void cc_init_seq_coding_tools(cc_encoder_state_t *owner_ctx) {
+  SequenceHeader *seq = &owner_ctx->seq_params;
 
     seq->sb_size=BLOCK_64X64;
     seq->mib_size=16;
@@ -483,8 +482,8 @@ static void cc_init_seq_coding_tools(ccAv1_s *pccAv1) {
             ? DEFAULT_EXPLICIT_ORDER_HINT_BITS - 1
             : -1;
 
-  seq->max_frame_width = pccAv1->width;
-  seq->max_frame_height = pccAv1->height;
+  seq->max_frame_width = owner_ctx->width;
+  seq->max_frame_height = owner_ctx->height;
   seq->num_bits_width =
       (seq->max_frame_width > 1) ? get_msb(seq->max_frame_width - 1) + 1 : 1;
   seq->num_bits_height =
@@ -511,33 +510,18 @@ static void cc_init_seq_coding_tools(ccAv1_s *pccAv1) {
   seq->enable_intra_edge_filter = 1;
   seq->enable_filter_intra = 0;
 
-  cc_set_bitstream_level_tier(seq, pccAv1->width, pccAv1->height,
+  cc_set_bitstream_level_tier(seq, owner_ctx->width, owner_ctx->height,
                            30);
 
   if (seq->operating_points_cnt_minus_1 == 0) {
     seq->operating_point_idc[0] = 0;
   } else {
-    // Set operating_point_idc[] such that the i=0 point corresponds to the
-    // highest quality operating point (all layers), and subsequent
-    // operarting points (i > 0) are lower quality corresponding to
-    // skip decoding enhancement  layers (temporal first).
-//    int i = 0;
-//    assert(seq->operating_points_cnt_minus_1 ==
-//           (int)(ppi->number_spatial_layers * ppi->number_temporal_layers - 1));
-//    for (unsigned int sl = 0; sl < 0; sl++) {
-//      for (unsigned int tl = 0; tl < 0; tl++) {
-//        seq->operating_point_idc[i] =
-//            (~(~0u << (ppi->number_spatial_layers - sl)) << 8) |
-//            ~(~0u << (ppi->number_temporal_layers - tl));
-//        i++;
-//      }
-//    }
   }
 }
-static void ccav1_loop_filter_init(ccAv1_s *pccAv1)
+static void cc_loop_filter_init(cc_encoder_state_t *owner_ctx)
 {
-    loop_filter_info_n *lfi = &pccAv1->lf_info;
-    struct loopfilter *lf = &pccAv1->lf;
+    loop_filter_info_n *lfi = &owner_ctx->lf_info;
+    struct loopfilter *lf = &owner_ctx->lf;
     int lvl;
 
     // init limits for given sharpness
@@ -550,184 +534,184 @@ static void ccav1_loop_filter_init(ccAv1_s *pccAv1)
 void* cc_encode_init(
     int width,
     int height,
-    unsigned char *ucp_stream
+    unsigned char *yuv_stream
 )
 {
-    ccAv1_s *pccAv1;
+    cc_encoder_state_t *owner_ctx;
     
-    pccAv1 = aom_calloc(1,sizeof(ccAv1_s));
-    memset(pccAv1,0,sizeof(ccAv1_s));
+    owner_ctx = aom_calloc(1,sizeof(cc_encoder_state_t));
+    memset(owner_ctx,0,sizeof(cc_encoder_state_t));
     
-    pccAv1->width = width;
-    pccAv1->height = height;
-    pccAv1->framerate = 30;
-    pccAv1->mi_width = ALIGN_POWER_OF_TWO(width, 3) >> MI_SIZE_LOG2;
-    pccAv1->mi_height = ALIGN_POWER_OF_TWO(height, 3) >> MI_SIZE_LOG2;
-    pccAv1->ucp_stream =ucp_stream;
-    pccAv1->SB_size = 64;
-    pccAv1->gf_frame_index = 0;
-    pccAv1->frame_number = 0;
-    pccAv1->total_frame_counter = 0;
+    owner_ctx->width = width;
+    owner_ctx->height = height;
+    owner_ctx->framerate = 30;
+    owner_ctx->mi_width = ALIGN_POWER_OF_TWO(width, 3) >> MI_SIZE_LOG2;
+    owner_ctx->mi_height = ALIGN_POWER_OF_TWO(height, 3) >> MI_SIZE_LOG2;
+    owner_ctx->yuv_stream =yuv_stream;
+    owner_ctx->sb_size = 64;
+    owner_ctx->gf_frame_index = 0;
+    owner_ctx->frame_number = 0;
+    owner_ctx->total_frame_counter = 0;
     
-    pccAv1->pccAv1_SB = aom_calloc(1,sizeof(ccAv1_SB_s));
-    pccAv1->w = (aom_writer *)aom_calloc(1, sizeof(aom_writer));
-    pccAv1->kf_interval = 100;
+    owner_ctx->sb_info = aom_calloc(1,sizeof(cc_sb_info_t));
+    owner_ctx->w = (aom_writer *)aom_calloc(1, sizeof(aom_writer));
+    owner_ctx->kf_interval = 100;
     
-    cc_encode_create_frame(&pccAv1->pRecon_frame,width,height,64);
+    cc_encode_create_frame(&owner_ctx->recon_yuv,width,height,64);
     for (int i = 0; i < REF_FRAMES; ++i)
-        cc_encode_create_frame(&pccAv1->ref_frame_bufs[i],width,height,64);
-    pccAv1->pRef_frame = pccAv1->ref_frame_bufs[0];
-    cc_encode_create_frame(&pccAv1->pCur_frame,width,height,0);
-    cc_encode_create_frame(&pccAv1->pLast_frame,width,height,0);
+        cc_encode_create_frame(&owner_ctx->ref_frame_bufs[i],width,height,64);
+    owner_ctx->ref_yuv = owner_ctx->ref_frame_bufs[0];
+    cc_encode_create_frame(&owner_ctx->cur_yuv,width,height,0);
+    cc_encode_create_frame(&owner_ctx->last_yuv,width,height,0);
     
     
     
-    pccAv1->mi_grid_base = (MB_MODE_INFO**)aom_calloc(1,sizeof(MB_MODE_INFO*)*(pccAv1->mi_width)*(pccAv1->mi_height));
-    pccAv1->mi_grid_base_stride =(pccAv1->mi_width);
-    for(int i=0;i<(pccAv1->mi_width)*(pccAv1->mi_height);i++)
+    owner_ctx->mi_grid_base = (MB_MODE_INFO**)aom_calloc(1,sizeof(MB_MODE_INFO*)*(owner_ctx->mi_width)*(owner_ctx->mi_height));
+    owner_ctx->mi_grid_base_stride =(owner_ctx->mi_width);
+    for(int i=0;i<(owner_ctx->mi_width)*(owner_ctx->mi_height);i++)
     {
-        pccAv1->mi_grid_base[i]=(MB_MODE_INFO*)aom_calloc(1,sizeof(MB_MODE_INFO));
-        memset(pccAv1->mi_grid_base[i],0,sizeof(MB_MODE_INFO));
+        owner_ctx->mi_grid_base[i]=(MB_MODE_INFO*)aom_calloc(1,sizeof(MB_MODE_INFO));
+        memset(owner_ctx->mi_grid_base[i],0,sizeof(MB_MODE_INFO));
     }
 //    pccAv1->mi_grid_base[0]= (MB_MODE_INFO*)malloc(sizeof(MB_MODE_INFO)*(pccAv1->width>>2)*(pccAv1->height>>2));
 //    for(int i=1;i<(pccAv1->width>>2)*(pccAv1->height>>2);i++)
 //        pccAv1->mi_grid_base[i]=pccAv1->mi_grid_base[i-1]+sizeof(MB_MODE_INFO);
 
-    cc_alloc_txb_buf(pccAv1);
+    cc_alloc_txb_buf(owner_ctx);
 
     init_intra_predictors_internal();
     
-    av1_build_quantizer(AOM_BITS_8,0,0,0,0,0,&(pccAv1->enc_quant_dequant_params.quants),&(pccAv1->enc_quant_dequant_params.dequants));
+    av1_build_quantizer(AOM_BITS_8,0,0,0,0,0,&(owner_ctx->enc_quant_dequant_params.quants),&(owner_ctx->enc_quant_dequant_params.dequants));
     
-    cc_init_seq_coding_tools(pccAv1);
+    cc_init_seq_coding_tools(owner_ctx);
     
-    CommonContexts *const above_contexts = &pccAv1->above_contexts;
-    av1_alloc_above_context_buffers(above_contexts, 1, pccAv1->mi_width, 3);
+    CommonContexts *const above_contexts = &owner_ctx->above_contexts;
+    av1_alloc_above_context_buffers(above_contexts, 1, owner_ctx->mi_width, 3);
     
-    pccAv1->fc= (FRAME_CONTEXT *)aom_memalign(32, sizeof(*pccAv1->fc));
-    pccAv1->default_frame_context=
-        (FRAME_CONTEXT *)aom_memalign(32, sizeof(*pccAv1->default_frame_context));
-    memset(pccAv1->fc, 0, sizeof(*pccAv1->fc));
-    memset(pccAv1->default_frame_context, 0, sizeof(*pccAv1->default_frame_context));
+    owner_ctx->fc= (FRAME_CONTEXT *)aom_memalign(32, sizeof(*owner_ctx->fc));
+    owner_ctx->default_frame_context=
+        (FRAME_CONTEXT *)aom_memalign(32, sizeof(*owner_ctx->default_frame_context));
+    memset(owner_ctx->fc, 0, sizeof(*owner_ctx->fc));
+    memset(owner_ctx->default_frame_context, 0, sizeof(*owner_ctx->default_frame_context));
 
-    memset(pccAv1->update_type, 0, sizeof(pccAv1->update_type));
-    memset(pccAv1->arf_src_offset, 0, sizeof(pccAv1->arf_src_offset));
-    memset(pccAv1->frame_parallel_level, 0, sizeof(pccAv1->frame_parallel_level));
+    memset(owner_ctx->update_type, 0, sizeof(owner_ctx->update_type));
+    memset(owner_ctx->arf_src_offset, 0, sizeof(owner_ctx->arf_src_offset));
+    memset(owner_ctx->frame_parallel_level, 0, sizeof(owner_ctx->frame_parallel_level));
     for(int i=0;i<REF_FRAMES;i++)
     {
-        memset(&pccAv1->init_ref_bufs[i], 0, sizeof(RefCntBuffer));
-        pccAv1->ref_frame_map[i]= &pccAv1->init_ref_bufs[i];
-        pccAv1->remapped_ref_idx[i]=0;
-        pccAv1->refresh[i]=0;
-        pccAv1->fb_of_context_type[i]=0;
-        pccAv1->neighbors_ref_counts[i]=0;
+        memset(&owner_ctx->init_ref_bufs[i], 0, sizeof(RefCntBuffer));
+        owner_ctx->ref_frame_map[i]= &owner_ctx->init_ref_bufs[i];
+        owner_ctx->remapped_ref_idx[i]=0;
+        owner_ctx->refresh[i]=0;
+        owner_ctx->fb_of_context_type[i]=0;
+        owner_ctx->neighbors_ref_counts[i]=0;
     }
     
     for(int i=0;i<INTER_REFS_PER_FRAME;i++)
     {
-        pccAv1->scaled_ref_buf[i]=0;
+        owner_ctx->scaled_ref_buf[i]=0;
     }
-    pccAv1->buffer_pool = (BufferPool *)aom_calloc(1, sizeof(BufferPool));
-    pccAv1->buffer_pool->frame_bufs=aom_calloc(1,sizeof(RefCntBuffer)*FRAME_BUFFERS);
+    owner_ctx->buffer_pool = (BufferPool *)aom_calloc(1, sizeof(BufferPool));
+    owner_ctx->buffer_pool->frame_bufs=aom_calloc(1,sizeof(RefCntBuffer)*FRAME_BUFFERS);
     
-    ccav1_loop_filter_init(pccAv1);
+    cc_loop_filter_init(owner_ctx);
     
-    pccAv1->frames_since_key = 0;
+    owner_ctx->frames_since_key = 0;
     
-    pccAv1->encoding_stage = 1;
-    pccAv1->full_yuv_eval = 0;
-    pccAv1->tree_depth = 0;
-    pccAv1->rdo_scratch = aom_calloc(1, sizeof(CCRdoScratch));
+    owner_ctx->encoding_stage = 1;
+    owner_ctx->full_yuv_eval = 0;
+    owner_ctx->tree_depth = 0;
+    owner_ctx->rdo_scratch = aom_calloc(1, sizeof(cc_rdo_scratch_t));
 
-    return pccAv1;
+    return owner_ctx;
 }
 
-void cc_encode_free(ccAv1_s *ccAv1)
+void cc_encode_free(cc_encoder_state_t *enc_ctx)
 {
-    if (ccAv1 == NULL) return;
+    if (enc_ctx == NULL) return;
     extern void av1_free_above_context_buffers(CommonContexts *above_contexts);
-    ccAv1_frame_s *frames[3] = {ccAv1->pRecon_frame, ccAv1->pCur_frame, ccAv1->pLast_frame};
+    cc_frame_buf_t *frames[3] = {enc_ctx->recon_yuv, enc_ctx->cur_yuv, enc_ctx->last_yuv};
     for (int f = 0; f < 3; ++f) {
-        ccAv1_frame_s *fr = frames[f];
+        cc_frame_buf_t *fr = frames[f];
         if (fr) {
-            for (int p = 0; p < 3; ++p) free(fr->pYUV[p]);
+            for (int p = 0; p < 3; ++p) free(fr->yuv[p]);
             free(fr);
         }
     }
     for (int i = 0; i < REF_FRAMES; ++i) {
-        ccAv1_frame_s *fr = ccAv1->ref_frame_bufs[i];
+        cc_frame_buf_t *fr = enc_ctx->ref_frame_bufs[i];
         if (fr) {
-            for (int p = 0; p < 3; ++p) free(fr->pYUV[p]);
+            for (int p = 0; p < 3; ++p) free(fr->yuv[p]);
             free(fr);
         }
     }
-    if (ccAv1->mi_grid_base) {
-        const int n = ccAv1->mi_width * ccAv1->mi_height;
-        for (int i = 0; i < n; ++i) aom_free(ccAv1->mi_grid_base[i]);
-        aom_free(ccAv1->mi_grid_base);
+    if (enc_ctx->mi_grid_base) {
+        const int n = enc_ctx->mi_width * enc_ctx->mi_height;
+        for (int i = 0; i < n; ++i) aom_free(enc_ctx->mi_grid_base[i]);
+        aom_free(enc_ctx->mi_grid_base);
     }
-    aom_free(ccAv1->pccAv1_SB);
-    if (ccAv1->w) aom_free(ccAv1->w);
-    aom_free(ccAv1->coeff_buffer_base);
-    aom_free(ccAv1->coeff_buffer_pool.tcoeff);
-    aom_free(ccAv1->coeff_buffer_pool.eobs);
-    aom_free(ccAv1->coeff_buffer_pool.entropy_ctx);
-    av1_free_above_context_buffers(&ccAv1->above_contexts);
-    aom_free(ccAv1->fc);
-    aom_free(ccAv1->default_frame_context);
-    if (ccAv1->buffer_pool) {
-        aom_free(ccAv1->buffer_pool->frame_bufs);
-        aom_free(ccAv1->buffer_pool);
+    aom_free(enc_ctx->sb_info);
+    if (enc_ctx->w) aom_free(enc_ctx->w);
+    aom_free(enc_ctx->coeff_buffer_base);
+    aom_free(enc_ctx->coeff_buffer_pool.tcoeff);
+    aom_free(enc_ctx->coeff_buffer_pool.eobs);
+    aom_free(enc_ctx->coeff_buffer_pool.entropy_ctx);
+    av1_free_above_context_buffers(&enc_ctx->above_contexts);
+    aom_free(enc_ctx->fc);
+    aom_free(enc_ctx->default_frame_context);
+    if (enc_ctx->buffer_pool) {
+        aom_free(enc_ctx->buffer_pool->frame_bufs);
+        aom_free(enc_ctx->buffer_pool);
     }
-    free(ccAv1->std_refs_cm);
-    free(ccAv1->std_refs_cur_buf);
-    if (ccAv1->rdo_scratch) {
-        free(((CCRdoScratch *)ccAv1->rdo_scratch)->ec_buf);
-        aom_free(((CCRdoScratch *)ccAv1->rdo_scratch)->replay_cache);
+    free(enc_ctx->std_refs_cm);
+    free(enc_ctx->std_refs_cur_buf);
+    if (enc_ctx->rdo_scratch) {
+        free(((cc_rdo_scratch_t *)enc_ctx->rdo_scratch)->ec_buf);
+        aom_free(((cc_rdo_scratch_t *)enc_ctx->rdo_scratch)->replay_cache);
     }
-    aom_free(ccAv1->rdo_scratch);
-    aom_free(ccAv1);
+    aom_free(enc_ctx->rdo_scratch);
+    aom_free(enc_ctx);
 }
 
-void setCurFrame(
-    unsigned char *ucp_yuv_frame,
-    ccAv1_s * enc_handle
+void cc_set_cur_frame(
+    unsigned char *input_yuv_buf,
+    cc_encoder_state_t * enc_handle
 )
 {
-    unsigned char *pC = ucp_yuv_frame;
+    unsigned char *src_byte_ptr = input_yuv_buf;
 
     for(int i=0;i<3;i++){
-        memcpy(enc_handle->pLast_frame->pYUV[i],enc_handle->pCur_frame->pYUV[i],enc_handle->pCur_frame->width[i]*enc_handle->pCur_frame->height[i]);
+        memcpy(enc_handle->last_yuv->yuv[i],enc_handle->cur_yuv->yuv[i],enc_handle->cur_yuv->width[i]*enc_handle->cur_yuv->height[i]);
 
-        memcpy(enc_handle->pCur_frame->pYUV[i],pC, enc_handle->pCur_frame->width[i]*enc_handle->pCur_frame->height[i]);
-        pC+=enc_handle->pCur_frame->width[i]*enc_handle->pCur_frame->height[i];
+        memcpy(enc_handle->cur_yuv->yuv[i],src_byte_ptr, enc_handle->cur_yuv->width[i]*enc_handle->cur_yuv->height[i]);
+        src_byte_ptr+=enc_handle->cur_yuv->width[i]*enc_handle->cur_yuv->height[i];
 
     }
 }
 
 
-static INLINE int cc_encode_show_existing_frame(const ccAv1_s * enc_handle) {
+static INLINE int cc_encode_show_existing_frame(const cc_encoder_state_t * enc_handle) {
   return enc_handle->show_existing_frame;
 }
-static INLINE int cc_frame_is_intra_only(const ccAv1_s *const enc_handle) {
+static INLINE int cc_frame_is_intra_only(const cc_encoder_state_t *const enc_handle) {
   return enc_handle->current_frame.frame_type == KEY_FRAME ||
     enc_handle->current_frame.frame_type == INTRA_ONLY_FRAME;
 }
-static INLINE int cc_frame_is_sframe(const ccAv1_s *cm) {
+static INLINE int cc_frame_is_sframe(const cc_encoder_state_t *cm) {
   return cm->current_frame.frame_type == S_FRAME;
 }
-static INLINE int cc_av1_superres_scaled(const ccAv1_s *cm) {
+static INLINE int cc_av1_superres_scaled(const cc_encoder_state_t *cm) {
   // Note: for some corner cases (e.g. cm->width of 1), there may be no scaling
   // required even though cm->superres_scale_denominator != SCALE_NUMERATOR.
   // So, the following check is more accurate.
   return !(cm->width == cm->superres_upscaled_width);
 }
-static INLINE int cc_av1_resize_scaled(const ccAv1_s *cm) {
+static INLINE int cc_av1_resize_scaled(const cc_encoder_state_t *cm) {
   return !(cm->superres_upscaled_width == cm->render_width &&
            cm->superres_upscaled_height == cm->render_height);
 }
 
-static AOM_INLINE void cc_write_render_size(const ccAv1_s *cm,
+static AOM_INLINE void cc_write_render_size(const cc_encoder_state_t *cm,
                                          struct aom_write_bit_buffer *wb) {
   const int scaling_active = cc_av1_resize_scaled(cm);
   aom_wb_write_bit(wb, scaling_active);
@@ -737,7 +721,7 @@ static AOM_INLINE void cc_write_render_size(const ccAv1_s *cm,
   }
 }
 
-static AOM_INLINE void cc_write_superres_scale(const ccAv1_s *const cm,
+static AOM_INLINE void cc_write_superres_scale(const cc_encoder_state_t *const cm,
                                             struct aom_write_bit_buffer *wb) {
   const SequenceHeader *const seq_params = &(cm->seq_params);
   if (!seq_params->enable_superres) {
@@ -759,7 +743,7 @@ static AOM_INLINE void cc_write_superres_scale(const ccAv1_s *const cm,
   }
 }
 
-static AOM_INLINE void cc_write_frame_size(const ccAv1_s *cm,
+static AOM_INLINE void cc_write_frame_size(const cc_encoder_state_t *cm,
                                         int frame_size_override,
                                         struct aom_write_bit_buffer *wb) {
   const int coded_width = cm->superres_upscaled_width - 1;
@@ -776,7 +760,7 @@ static AOM_INLINE void cc_write_frame_size(const ccAv1_s *cm,
   cc_write_superres_scale(cm, wb);
   cc_write_render_size(cm, wb);
 }
-static AOM_INLINE void write_delta_q(struct aom_write_bit_buffer *wb,
+static AOM_INLINE void cc_write_delta_q(struct aom_write_bit_buffer *wb,
                                      int delta_q) {
   if (delta_q != 0) {
     aom_wb_write_bit(wb, 1);
@@ -789,17 +773,17 @@ static AOM_INLINE void cc_encode_quantization(
     const CommonQuantParams *const quant_params, int num_planes,
     bool separate_uv_delta_q, struct aom_write_bit_buffer *wb) {
   aom_wb_write_literal(wb, quant_params->base_qindex, QINDEX_BITS);
-  write_delta_q(wb, quant_params->y_dc_delta_q);
+  cc_write_delta_q(wb, quant_params->y_dc_delta_q);
   if (num_planes > 1) {
     int diff_uv_delta =
         (quant_params->u_dc_delta_q != quant_params->v_dc_delta_q) ||
         (quant_params->u_ac_delta_q != quant_params->v_ac_delta_q);
     if (separate_uv_delta_q) aom_wb_write_bit(wb, diff_uv_delta);
-    write_delta_q(wb, quant_params->u_dc_delta_q);
-    write_delta_q(wb, quant_params->u_ac_delta_q);
+    cc_write_delta_q(wb, quant_params->u_dc_delta_q);
+    cc_write_delta_q(wb, quant_params->u_ac_delta_q);
     if (diff_uv_delta) {
-      write_delta_q(wb, quant_params->v_dc_delta_q);
-      write_delta_q(wb, quant_params->v_ac_delta_q);
+      cc_write_delta_q(wb, quant_params->v_dc_delta_q);
+      cc_write_delta_q(wb, quant_params->v_ac_delta_q);
     }
   }
   aom_wb_write_bit(wb, quant_params->using_qmatrix);
@@ -813,7 +797,7 @@ static AOM_INLINE void cc_encode_quantization(
   }
 }
 
-static AOM_INLINE void cc_encode_loopfilter(ccAv1_s *cm,
+static AOM_INLINE void cc_encode_loopfilter(cc_encoder_state_t *cm,
                                          struct aom_write_bit_buffer *wb) {
   assert(!cm->features.coded_lossless);
   if (cm->features.allow_intrabc) return;
@@ -843,7 +827,7 @@ static AOM_INLINE void cc_encode_loopfilter(ccAv1_s *cm,
   }
 }
 
-static AOM_INLINE void cc_encode_cdef(const ccAv1_s *cm,
+static AOM_INLINE void cc_encode_cdef(const cc_encoder_state_t *cm,
                                    struct aom_write_bit_buffer *wb) {
   assert(!cm->features.coded_lossless);
   if (!cm->seq_params.enable_cdef) return;
@@ -861,7 +845,7 @@ static AOM_INLINE void cc_encode_cdef(const ccAv1_s *cm,
   }
 }
 int cc_write_uncompressed_header_obu(
-    ccAv1_s * enc_handle,
+    cc_encoder_state_t * enc_handle,
     struct aom_write_bit_buffer *saved_wb,
     struct aom_write_bit_buffer *wb)
 {
@@ -875,19 +859,6 @@ int cc_write_uncompressed_header_obu(
 
   if (!seq_params->reduced_still_picture_hdr) {
     if (cc_encode_show_existing_frame(enc_handle)) {
-//      aom_wb_write_bit(wb, 1);  // show_existing_frame
-//      aom_wb_write_literal(wb, cpi->existing_fb_idx_to_show, 3);
-//
-//      if (seq_params->decoder_model_info_present_flag &&
-//          seq_params->timing_info.equal_picture_interval == 0) {
-//        write_tu_pts_info(cm, wb);
-//      }
-//      if (seq_params->frame_id_numbers_present_flag) {
-//        int frame_id_len = seq_params->frame_id_length;
-//        int display_frame_id = cm->ref_frame_id[cpi->existing_fb_idx_to_show];
-//        aom_wb_write_literal(wb, display_frame_id, frame_id_len);
-//      }
-//      return;
     } else {
       aom_wb_write_bit(wb, 0);  // show_existing_frame
     }
@@ -972,17 +943,6 @@ int cc_write_uncompressed_header_obu(
       current_frame->frame_type == INTRA_ONLY_FRAME)
     aom_wb_write_literal(wb, current_frame->refresh_frame_flags, REF_FRAMES);
 
-//  if (!frame_is_intra_only(enc_handle) || current_frame->refresh_frame_flags != 0xff) {
-//    // Write all ref frame order hints if error_resilient_mode == 1
-//    if (features->error_resilient_mode &&
-//        seq_params->order_hint_info.enable_order_hint) {
-//      for (int ref_idx = 0; ref_idx < REF_FRAMES; ref_idx++) {
-//        aom_wb_write_literal(
-//            wb, cm->ref_frame_map[ref_idx]->order_hint,
-//            seq_params->order_hint_info.order_hint_bits_minus_1 + 1);
-//      }
-//    }
-//  }
 
   if (current_frame->frame_type == KEY_FRAME) {
     cc_write_frame_size(enc_handle, frame_size_override_flag, wb);
@@ -1034,22 +994,6 @@ int cc_write_uncompressed_header_obu(
         if (!current_frame->frame_refs_short_signaling)
           aom_wb_write_literal(wb,cc_get_ref_frame_map_idx(enc_handle, ref_frame),
                                REF_FRAMES_LOG2);
-//        if (seq_params->frame_id_numbers_present_flag) {
-//          int i = get_ref_frame_map_idx(cm, ref_frame);
-//          int frame_id_len = seq_params->frame_id_length;
-//          int diff_len = seq_params->delta_frame_id_length;
-//          int delta_frame_id_minus_1 =
-//              ((cm->current_frame_id - cm->ref_frame_id[i] +
-//                (1 << frame_id_len)) %
-//               (1 << frame_id_len)) -
-//              1;
-//          if (delta_frame_id_minus_1 < 0 ||
-//              delta_frame_id_minus_1 >= (1 << diff_len)) {
-//            aom_internal_error(cm->error, AOM_CODEC_ERROR,
-//                               "Invalid delta_frame_id_minus_1");
-//          }
-//          aom_wb_write_literal(wb, delta_frame_id_minus_1, diff_len);
-//        }
       }
 
       if (!features->error_resilient_mode && frame_size_override_flag) {

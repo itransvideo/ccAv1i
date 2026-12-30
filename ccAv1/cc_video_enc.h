@@ -19,13 +19,13 @@
 
 
 
-typedef struct _ccAv1_SB_s ccAv1_SB_s;
-typedef struct _ccAv1_s ccAv1_s;
-typedef struct _ccAv1_frame_s ccAv1_frame_s;
+typedef struct cc_sb_info cc_sb_info_t;
+typedef struct cc_encoder_state cc_encoder_state_t;
+typedef struct cc_frame_buf cc_frame_buf_t;
 
-struct _ccAv1_s{
+struct cc_encoder_state{
     int width,height,framerate;
-    int SB_width,SB_height;
+    int sb_width,sb_height;
     int mi_width,mi_height;
     int kf_interval;
     int fast_mode;  /* preset tier code: 0 = slow (highest compression), 1 = fast (fastest), 2 = default (middle tier, CLI default) */
@@ -33,12 +33,12 @@ struct _ccAv1_s{
     void *std_refs_cur_buf;
     void *rdo_scratch;
     RefCntBuffer init_ref_bufs[REF_FRAMES];
-    unsigned char *ucp_stream;
+    unsigned char *yuv_stream;
     int bit_stream_length;
-    int SB_size;
-    ccAv1_SB_s *pccAv1_SB;
-    ccAv1_frame_s *pRecon_frame,*pCur_frame,*pRef_frame,*pLast_frame;
-    ccAv1_frame_s *ref_frame_bufs[REF_FRAMES];
+    int sb_size;
+    cc_sb_info_t *sb_info;
+    cc_frame_buf_t *recon_yuv,*cur_yuv,*ref_yuv,*last_yuv;
+    cc_frame_buf_t *ref_frame_bufs[REF_FRAMES];
     MB_MODE_INFO **mi_grid_base;
     int mi_grid_base_stride;
     CoeffBufferPool coeff_buffer_pool;
@@ -109,16 +109,16 @@ struct _ccAv1_s{
     TokenExtra color_token[3][4096];
 };
 
-struct _ccAv1_SB_s{
-    int SB_size,block_size;
+struct cc_sb_info{
+    int sb_size,block_size;
     int sb_x,sb_y;
     int block_x,block_y;
-    ccAv1_s *pccAv1;
+    cc_encoder_state_t *owner_ctx;
     int pixel_offset[3];
 };
 
-struct _ccAv1_frame_s{
-    unsigned char *pYUV[3];
+struct cc_frame_buf{
+    unsigned char *yuv[3];
     int width[3];
     int stride[3];
     int height[3];
@@ -126,39 +126,11 @@ struct _ccAv1_frame_s{
     unsigned char * frame[3];
 };
 
-typedef struct ccav1_codec_arg_definitions {
-    arg_def_t width;
-    arg_def_t height;
-    arg_def_t target_bitrate;
-    arg_def_t framerate;
-    arg_def_t outputfile;
-    arg_def_t limit;
-    arg_def_t cq_level;
-}ccav1_codec_arg_definitions_t;
-
-struct ccAv1EncoderConfig {
-    int width;
-    int height;
-    int target_bitrate;
-    int target_bitrate_set;
-    int cq_level;
-    int framerate;
-    int fps_den;
-    int kf_interval;
-    int framelimit;
-    int fast_mode;  /* preset tier code: 0 = slow (highest compression), 1 = fast (fastest), 2 = default (middle tier, CLI default) */
-    int inputfile_set;
-    int cq_level_set;
-    char inputfile[1024];
-    char reconfile[1024];
-    char outputfile[1000];
-};
-
 typedef struct {
     int block_x, block_y, w, h, plane;
     const void *ref_img;
     int mv_row, mv_col, filter;
-} CCPredCacheKey;
+} cc_pred_cache_key_t;
 
 typedef struct {
     int block_x, block_y, w, h;
@@ -166,12 +138,12 @@ typedef struct {
     int64_t rdmult;
     const void *ref_img;
     TX_TYPE out_t[3];
-} CCShortlistCacheEntry;
+} cc_shortlist_cache_entry_t;
 
 typedef struct {
     unsigned int sse, var;
     int mv_row, mv_col;
-} CCSmsFeatVal;
+} cc_sms_feat_val_t;
 
 typedef struct {
     int valid, block_x, block_y, block_size, is_inter;
@@ -180,7 +152,7 @@ typedef struct {
     int mode_ctx, refmv_count;
     CANDIDATE_MV ref_mv_stack[MAX_REF_MV_STACK_SIZE];
     uint16_t ref_mv_weight[MAX_REF_MV_STACK_SIZE];
-} CCInterReplayEntry;
+} cc_inter_replay_entry_t;
 
 typedef struct {
     tran_low_t qcoeff[3][4096];
@@ -194,14 +166,14 @@ typedef struct {
     unsigned int if_xd_idx;
     void *ec_buf;
     uint32_t ec_storage;
-    CCPredCacheKey pred_key[1024];
+    cc_pred_cache_key_t pred_key[1024];
     uint8_t pred_data[1024][64 * 64];
-    CCShortlistCacheEntry sl_cache[512];
+    cc_shortlist_cache_entry_t sl_cache[512];
     struct macroblock_plane cand_qparams[3];
     int cand_qparams_key;
-    CCInterReplayEntry *replay_cache;
+    cc_inter_replay_entry_t *replay_cache;
     int replay_cache_cap;
-    CCInterReplayEntry replay_none_buf[4][256];
+    cc_inter_replay_entry_t replay_none_buf[4][256];
     int replay_none_idx[4][256];
     int replay_none_n[4];
     struct {
@@ -213,32 +185,32 @@ typedef struct {
     uint8_t eval_recon_tmp[64 * 64];
     int16_t eval_src_diff[4096];
     tran_low_t eval_tmp_coeff[4096];
-} CCRdoScratch;
+} cc_rdo_scratch_t;
 
-CCInterReplayEntry *cc_get_replay_cache(ccAv1_s *ccAv1);
-void cc_sms_ml_partition_flags(ccAv1_s *ccAv1, int block_x, int block_y, int block_size,
+cc_inter_replay_entry_t *cc_get_replay_cache(cc_encoder_state_t *enc);
+void cc_sms_ml_partition_flags(cc_encoder_state_t *enc, int block_x, int block_y, int block_size,
                                int agg_ns, float ns_off, int agg_so, float so_off,
                                int *no_split, int *split_only);
 
-void cc_encode_free(ccAv1_s *ccAv1);
+void cc_encode_free(cc_encoder_state_t *enc);
 
-int cc_palette_tokenize_map(ccAv1_s *ccAv1,int block_x,int block_y,int block_size, int plane);
+int cc_palette_tokenize_map(cc_encoder_state_t *enc,int block_x,int block_y,int block_size, int plane);
 void cc_set_q_index(const EncQuantDequantParams *enc_quant_dequant_params, int qindex, struct macroblock_plane *plane);
 uint32_t cc_write_tile_group_header(uint8_t *const dst, int start_tile, int end_tile, int tiles_log2, int tile_start_and_end_present_flag);
-int cc_write_uncompressed_header_obu( ccAv1_s * enc_handle, struct aom_write_bit_buffer *saved_wb, struct aom_write_bit_buffer *wb);
+int cc_write_uncompressed_header_obu( cc_encoder_state_t * enc_handle, struct aom_write_bit_buffer *saved_wb, struct aom_write_bit_buffer *wb);
 
 void* cc_encode_init(
     int width,
     int height,
-    unsigned char *ucp_stream
+    unsigned char *yuv_stream
 );
 int cc_encode_frame(
-    ccAv1_s *ccAv1,
+    cc_encoder_state_t *enc,
     uint8_t *output_frame_data
 );
-void setCurFrame(
-    unsigned char *ucp_yuv_frame,
-    ccAv1_s * enc_handle
+void cc_set_cur_frame(
+    unsigned char *input_yuv_buf,
+    cc_encoder_state_t * enc_handle
 );
 
 #endif /* cc_video_enc_h */

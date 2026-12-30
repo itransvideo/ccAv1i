@@ -13,11 +13,11 @@
 #include "cc_video_enc.h"
 #include "av1/common/reconinter.h"
 
-int inter_prediction(
+int cc_inter_block_prediction(
                      int block_x,
                      int block_y,
                      int block_size,
-                     ccAv1_s *ccAv1);
+                     cc_encoder_state_t *enc);
 
 static INLINE MV_JOINT_TYPE cc_av1_get_mv_joint(const MV *mv) {
   // row:  Z  col:  Z  | MV_JOINT_ZERO   (0)

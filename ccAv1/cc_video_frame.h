@@ -11,22 +11,22 @@
 #include <stdio.h>
 #include "cc_video_enc.h"
 
-void cc_frame_padding(ccAv1_frame_s *pframe);
-int cc_write_sequence_header(ccAv1_s *ccAv1,uint8_t *dst, int *headerLength);
-int cc_encoder_set(ccAv1_s *ccAv1);
-int cc_write_frame_header(ccAv1_s *ccAv1,PackBSParams *ppack_bs_params, uint8_t *tile_data_curr, int *headerLength);
-int cc_inter_frame_update_refframes(ccAv1_s *ccAv1);
-int cc_manage_refframes(ccAv1_s *ccAv1);
-int cc_refresh_reference_frames(ccAv1_s *ccAv1);
-void cc_assign_cur_frame_new_fb(ccAv1_s *ccAv1);
-int cc_get_ref_frame_map_idx(ccAv1_s *ccAv1,const MV_REFERENCE_FRAME ref_frame);
-int cc_update_fb_of_context_type(ccAv1_s *ccAv1);
-int cc_av1_scale_references(ccAv1_s *ccAv1);
-int cc_release_scaled_references(ccAv1_s *ccAv1);
-void cc_pick_filter_level(ccAv1_s *ccAv1);
-void cc_loop_filter_frame(ccAv1_s *ccAv1);
-int cc_analysis_SB(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
-PARTITION_TYPE cc_get_partition_bySearch_Depth_First(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
+void cc_frame_padding(cc_frame_buf_t *pframe);
+int cc_write_sequence_header(cc_encoder_state_t *enc,uint8_t *dst, int *header_len);
+int cc_encoder_set(cc_encoder_state_t *enc);
+int cc_write_frame_header(cc_encoder_state_t *enc,PackBSParams *ppack_bs_params, uint8_t *tile_data_curr, int *header_len);
+int cc_inter_frame_update_refframes(cc_encoder_state_t *enc);
+int cc_manage_refframes(cc_encoder_state_t *enc);
+int cc_refresh_reference_frames(cc_encoder_state_t *enc);
+void cc_assign_cur_frame_new_fb(cc_encoder_state_t *enc);
+int cc_get_ref_frame_map_idx(cc_encoder_state_t *enc,const MV_REFERENCE_FRAME ref_frame);
+int cc_update_fb_of_context_type(cc_encoder_state_t *enc);
+int cc_av1_scale_references(cc_encoder_state_t *enc);
+int cc_release_scaled_references(cc_encoder_state_t *enc);
+void cc_pick_filter_level(cc_encoder_state_t *enc);
+void cc_loop_filter_frame(cc_encoder_state_t *enc);
+int cc_analysis_sb(int block_x,int block_y,int block_size,cc_encoder_state_t *enc);
+PARTITION_TYPE cc_get_partition_depth_first(int block_x,int block_y,int block_size,cc_encoder_state_t *enc);
 
-int cc_encode_block(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
+int cc_encode_block(int block_x,int block_y,int block_size,cc_encoder_state_t *enc);
 #endif /* cc_video_frame_h */

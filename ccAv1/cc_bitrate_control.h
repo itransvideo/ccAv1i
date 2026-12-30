@@ -3,7 +3,7 @@
 
 #include "cc_video_enc.h"
 
-typedef struct CcRateControl {
+typedef struct cc_rate_control_t {
     double avg_frame_bits;
     double cum_actual_bits;
     double qref_inter;
@@ -19,11 +19,11 @@ typedef struct CcRateControl {
     double prev_q_kf;
     double prev_b_kf;
     int is_key;
-} CcRateControl;
+} cc_rate_control_t;
 
-void cc_rc_init(CcRateControl *rc, double target_kbps, double fps_num, double fps_den, int width, int height);
-void cc_rc_select_q(CcRateControl *rc, ccAv1_s *enc, int counter, const uint8_t *cur_yuv, int width, int height);
-void cc_rc_update_after_frame(CcRateControl *rc, double q_used, int frame_size);
-void cc_cq_select_q(ccAv1_s *enc, int cq_level);
+void cc_rc_init(cc_rate_control_t *rc, double target_kbps, double fps_num, double fps_den, int width, int height);
+void cc_rc_select_q(cc_rate_control_t *rc, cc_encoder_state_t *enc, int counter, const uint8_t *cur_yuv, int width, int height);
+void cc_rc_update_after_frame(cc_rate_control_t *rc, double q_used, int frame_size);
+void cc_cq_select_q(cc_encoder_state_t *enc, int cq_level);
 
 #endif /* cc_bitrate_control_h */

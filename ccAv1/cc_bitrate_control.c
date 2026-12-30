@@ -68,7 +68,7 @@ static double cc_cbr_initial_kf_q(double bpp)
     return cc_cbr_interp_log_bpp(bpp, anchors, 8);
 }
 
-void cc_rc_init(CcRateControl *rc, double target_kbps, double fps_num, double fps_den, int width, int height) {
+void cc_rc_init(cc_rate_control_t *rc, double target_kbps, double fps_num, double fps_den, int width, int height) {
     rc->avg_frame_bits = (target_kbps * 1000.0) * fps_den / fps_num;
     rc->cum_actual_bits = 0.0;
     rc->qref_inter = cc_cbr_initial_inter_q(rc->avg_frame_bits / ((double)width * (double)height));
@@ -86,7 +86,7 @@ void cc_rc_init(CcRateControl *rc, double target_kbps, double fps_num, double fp
     rc->is_key = 0;
 }
 
-void cc_rc_select_q(CcRateControl *rc, ccAv1_s *enc, int counter, const uint8_t *cur_yuv, int width, int height) {
+void cc_rc_select_q(cc_rate_control_t *rc, cc_encoder_state_t *enc, int counter, const uint8_t *cur_yuv, int width, int height) {
     rc->is_key = (enc->current_frame.frame_type == KEY_FRAME) ? 1 : 0;
     const double rem = (double)(counter + 1) * rc->avg_frame_bits - rc->cum_actual_bits;
     const double dmax = (rc->is_key ? 8.0 : 3.5) * rc->avg_frame_bits;
@@ -119,7 +119,7 @@ void cc_rc_select_q(CcRateControl *rc, ccAv1_s *enc, int counter, const uint8_t 
     enc->last_boosted_qindex = q_int;
 }
 
-void cc_rc_update_after_frame(CcRateControl *rc, double q_used, int frame_size) {
+void cc_rc_update_after_frame(cc_rate_control_t *rc, double q_used, int frame_size) {
     const double actual_bits = (double)(frame_size + 2) * 8.0;
     rc->cum_actual_bits += actual_bits;
     if (rc->is_key) {
@@ -147,7 +147,7 @@ void cc_rc_update_after_frame(CcRateControl *rc, double q_used, int frame_size) 
     }
 }
 
-void cc_cq_select_q(ccAv1_s *enc, int cq_level) {
+void cc_cq_select_q(cc_encoder_state_t *enc, int cq_level) {
     int fix_q = cq_level;
     if (fix_q > 63) fix_q = 63;
     enc->quant_params.base_qindex = AOMMAX(1, quantizer_to_qindex[fix_q]);

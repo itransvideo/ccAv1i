@@ -4,12 +4,29 @@
 #include <string.h>
 
 #include "ccav1i.h"
-#include "cc_video_enc.h"
 #include "common/args.h"
 #include "common/args_helper.h"
 #include "common/ivfenc.h"
 
-static void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv);
+typedef struct {
+int width;
+    int height;
+    int target_bitrate;
+    int target_bitrate_set;
+    int cq_level;
+    int framerate;
+    int fps_den;
+    int kf_interval;
+    int framelimit;
+    int fast_mode;  /* preset tier code: 0 = slow (highest compression), 1 = fast (fastest), 2 = default (middle tier, CLI default) */
+    int inputfile_set;
+    int cq_level_set;
+    char inputfile[1024];
+    char reconfile[1024];
+    char outputfile[1000];
+} cc_cli_config_t;
+
+static void cc_parse_cli_options(cc_cli_config_t *global, const char ***argv);
 
 static const struct arg_def cc_arg_width = ARG_DEF("w", "width", 1, "Frame width");
 static const struct arg_def cc_arg_height = ARG_DEF("h", "height", 1, "Frame height");
@@ -24,7 +41,7 @@ static const struct arg_def cc_arg_recon = ARG_DEF(NULL, "recon", 1, "Optional o
 static const struct arg_def cc_arg_preset = ARG_DEF(NULL, "preset", 1, "Preset tier: fast (fastest), default (balanced middle tier, used when omitted), slow (highest compression)");
 static const struct arg_def cc_arg_fast = ARG_DEF(NULL, "fast", 1, "Legacy numeric preset alias (0=slow, 1=fast, 2=default); prefer --preset=fast|slow|default");
 
-static void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
+static void cc_parse_cli_options(cc_cli_config_t *global, const char ***argv)
 {
     char **argi, **argj;
     struct arg arg;
@@ -112,15 +129,15 @@ static void parse_global_config(struct ccAv1EncoderConfig *global, const char **
 
 
 int main(int argc, const char * argv[]) {
-    struct ccAv1EncoderConfig global;
-    parse_global_config(&global, (const char ***)&argv);
+    cc_cli_config_t global;
+    cc_parse_cli_options(&global, (const char ***)&argv);
 
     int ret = 1;
     int ivf_opened = 0;
     FILE *fp_input_yuv = NULL;
     FILE *fp_output_yuv = NULL;
-    FILE *outputFile = NULL;
-    uint8_t *ucp_yuv_frame = NULL;
+    FILE *output_file = NULL;
+    uint8_t *input_yuv = NULL;
 
     if (global.width <= 0 || global.height <= 0 || (global.width % 8) != 0 || (global.height % 8) != 0) {
         fprintf(stderr, "Error: --width and --height must be positive multiples of 8 (yuv420p).\n");
@@ -196,9 +213,9 @@ int main(int argc, const char * argv[]) {
             goto cleanup;
         }
     }
-    outputFile = fopen(global.outputfile, "wb");
-    if (outputFile != NULL) ivf_opened = 1;
-    if (outputFile == NULL) {
+    output_file = fopen(global.outputfile, "wb");
+    if (output_file != NULL) ivf_opened = 1;
+    if (output_file == NULL) {
         fprintf(stderr, "Error: cannot open output file: %s\n", global.outputfile);
         goto cleanup;
     }
@@ -209,16 +226,16 @@ int main(int argc, const char * argv[]) {
     ivf_cfg.g_w = width;
     ivf_cfg.g_timebase.den = cfg.fps_num > 0 ? cfg.fps_num : 30;
     ivf_cfg.g_timebase.num = cfg.fps_den > 0 ? cfg.fps_den : 1;
-    ivf_write_file_header(outputFile, &ivf_cfg, 0x31305641u, 0);
+    ivf_write_file_header(output_file, &ivf_cfg, 0x31305641u, 0);
 
-    ucp_yuv_frame = (uint8_t *)malloc(yuv_size);
-    if (ucp_yuv_frame == NULL) goto cleanup;
+    input_yuv = (uint8_t *)malloc(yuv_size);
+    if (input_yuv == NULL) goto cleanup;
 
-    while (yuv_size == fread(ucp_yuv_frame, 1, yuv_size, fp_input_yuv)) {
+    while (yuv_size == fread(input_yuv, 1, yuv_size, fp_input_yuv)) {
         ccav1_packet pkt;
-        if (ccav1_encode_frame(enc, ucp_yuv_frame, yuv_size, &pkt) != 0) goto cleanup;
-        ivf_write_frame_header(outputFile, counter, pkt.size);
-        fwrite(pkt.data, 1, pkt.size, outputFile);
+        if (ccav1_encode_frame(enc, input_yuv, yuv_size, &pkt) != 0) goto cleanup;
+        ivf_write_frame_header(output_file, counter, pkt.size);
+        fwrite(pkt.data, 1, pkt.size, output_file);
 
         if (fp_output_yuv) {
             for (int plane = 0; plane < 3; plane++) {
@@ -245,16 +262,16 @@ int main(int argc, const char * argv[]) {
         goto cleanup;
     }
 
-    fseek(outputFile, 0, SEEK_SET);
-    ivf_write_file_header(outputFile, &ivf_cfg, 0x31305641u, counter);
+    fseek(output_file, 0, SEEK_SET);
+    ivf_write_file_header(output_file, &ivf_cfg, 0x31305641u, counter);
     ret = 0;
 
 cleanup:
-    if (outputFile) fclose(outputFile);
+    if (output_file) fclose(output_file);
     if (ret != 0 && ivf_opened) remove(global.outputfile);
     if (fp_output_yuv) fclose(fp_output_yuv);
     if (fp_input_yuv) fclose(fp_input_yuv);
-    free(ucp_yuv_frame);
+    free(input_yuv);
     ccav1_encoder_destroy(enc);
     return ret;
 }
