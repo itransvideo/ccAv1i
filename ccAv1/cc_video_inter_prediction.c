@@ -2045,6 +2045,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     g_cands[n_gc].mode = NEWMV; g_cands[n_gc].ref_mv_idx = 0; g_cands[n_gc].mv = searched_g; n_gc++;
     g_cands[n_gc].mode = NEARMV; g_cands[n_gc].ref_mv_idx = 0; g_cands[n_gc].mv = std_g.near_mv.as_mv; n_gc++;
     for (int i = 0; i < n_gc; ++i) {
+        if (trial_rdo_light && g_cands[i].mode == NEARMV) continue;
         int64_t cost = cc_inter_eval_mode_cand(ccAv1, &std_g, block_x, block_y, block_size,
                                                bsize, luma_tx_size, uv_tx_size,
                                                1, g_cands[i].mode, UV_DC_PRED, g_cands[i].ref_mv_idx,
@@ -2109,7 +2110,8 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
                                                         all_inter[ci].mv, rdmult, 0, -1, j_flist2[fi]);
                 }
                 TX_TYPE t_best = DCT_DCT;
-                for (int q = 0; q < jt_n; ++q) {
+                const int qn_cap = (trial_rdo_light && jt_n > 2) ? 2 : jt_n;
+                for (int q = 0; q < qn_cap; ++q) {
                     int64_t ct = cc_inter_eval_mode_cand_ex(ccAv1, all_inter[ci].refs, block_x, block_y, block_size,
                                                             bsize, luma_tx_size, uv_tx_size,
                                                             1, all_inter[ci].mode, UV_DC_PRED, all_inter[ci].ref_mv_idx,
@@ -2151,7 +2153,9 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     uint8_t pred_y[64 * 64];
     uint64_t best_iy_ssd = UINT64_MAX;
     int best_iy = DC_PRED;
-    for (int m = 0; m < INTRA_MODES; ++m) {
+    static const int k_tr_iy6[6] = {DC_PRED, V_PRED, H_PRED, SMOOTH_PRED, D45_PRED, D135_PRED};
+    for (int mi6 = 0; mi6 < (trial_rdo_light ? 6 : INTRA_MODES); ++mi6) {
+        const int m = trial_rdo_light ? k_tr_iy6[mi6] : mi6;
         av1_predict_intra_block(xd, ccAv1->seq_params.sb_size,
                                 ccAv1->seq_params.enable_intra_edge_filter,
                                 xd->plane[0].width, xd->plane[0].height,
@@ -2173,7 +2177,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     uint64_t best_iuv_ssd = UINT64_MAX;
     int best_iuv = UV_DC_PRED;
     static const int s_uv_list[6] = {UV_DC_PRED, UV_V_PRED, UV_H_PRED, UV_SMOOTH_PRED, UV_D45_PRED, UV_D135_PRED};
-    for (int ui = 0; ui < 6; ++ui) {
+    for (int ui = 0; ui < (trial_rdo_light ? 4 : 6); ++ui) {
         int m = s_uv_list[ui];
         av1_predict_intra_block(xd, ccAv1->seq_params.sb_size,
                                 ccAv1->seq_params.enable_intra_edge_filter,
