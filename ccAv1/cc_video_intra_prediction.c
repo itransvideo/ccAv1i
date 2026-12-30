@@ -81,7 +81,6 @@ int cc_palette_tokenize_map(ccAv1_s *ccAv1,int block_x,int block_y,int block_siz
   const int cols = block_size;
   const int n = mbmi->palette_mode_info.palette_size[plane>0];
   const int palette_size_idx = n - PALETTE_MIN_SIZE;
-  int this_rate = 0;
     TokenExtra *t = ccAv1->color_token[plane];
 
     (*t).token = color_map[0];

@@ -158,15 +158,10 @@ int cc_get_ref_mode_ctx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
     int mode_context[MODE_CTX_REF_FRAMES],col_match_count = 0,row_match_count=0;
     int row_start = -8,col_start = -8;
     CANDIDATE_MV *ref_mv_stack = ccAv1->ref_mv_stack;
-    int_mv mv_ref_list[MAX_MV_REF_CANDIDATES]={0};
     uint8_t newmv_count=0;
-    int max_row_offset = 0, max_col_offset = 0;
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO* pthisMi =ccAv1->mi_grid_base[p4x4];
     
     ccAv1->refmv_count = 0;
-    const int row_adj = ((block_size>>2) < mi_size_high[BLOCK_8X8]) && ((block_y>>2) & 0x01);
-    const int col_adj = ((block_size>>2) < mi_size_wide[BLOCK_8X8]) && ((block_x>>2) & 0x01);
 
     if(((block_y)>>2)>0)
     {
@@ -512,15 +507,11 @@ int findPredictMode(
     unsigned char *ref_address =ref_img->frame[plane]+block_y*ref_img->stride[plane]+block_x;
     int src_stride = ccAv1->pCur_frame->stride[plane];
     int ref_stride = ref_img->stride[plane];
-    int rdmult = cc_compute_rd_mult_based_on_qindex(ccAv1);
-    MV mv0={0,0};
     
     float fsad0 = sad(src_buf, src_stride, ref_address, ref_stride,block_size,block_size);
     
     cc_get_ref_mode_ctx(ccAv1,block_x,block_y,block_size);
     
-    int rate0 = cc_get_mv_rate(ccAv1,mv0);
-    int rdbest = RDCOST(rdmult, rate0, fsad0);
 
     {
         (void)sad_threshold;
@@ -640,13 +631,6 @@ int findPredictMode(
     cc_clamp_mv_ref(mv, ccAv1, block_x, block_y, block_size);
     
 
-    if(0)
-    {
-        int s = (rand()%16)-8;
-        mv->col = (s>>1)<<1;//CLIP(s,0-block_x,ccAv1->width-block_x-block_size);
-        s = (rand()%16)-8;
-        mv->row = (s>>1)<<1;//CLIP(s,0-block_y,ccAv1->height-block_y-block_size);
-    }
 
     *pmbmi_mode = NEWMV;
 
@@ -949,8 +933,6 @@ static int64_t cc_inter_eval_mode_cand_ex(
     BLOCK_SIZE bsize, TX_SIZE luma_tx_size, TX_SIZE uv_tx_size,
     int is_inter, PREDICTION_MODE mode, UV_PREDICTION_MODE uv_mode,
     int ref_mv_idx, MV mv, int64_t rdmult, int force_skip, int tx_type_override, int interp_filter_sel) {
-    const int bw = tx_size_wide[luma_tx_size] >> 2;
-    const int bh = tx_size_high[luma_tx_size] >> 2;
     const int sel_f = (interp_filter_sel >= 0 && interp_filter_sel < SWITCHABLE_FILTERS) ? interp_filter_sel : EIGHTTAP_REGULAR;
     const TX_SIZE plane_tx_arr[3] = {luma_tx_size, uv_tx_size, uv_tx_size};
     ccAv1_frame_s *ref_img = cc_ref_img_for(ccAv1, refs->ref_frame0);
@@ -2220,7 +2202,7 @@ static CCSmsFeatVal cc_sms_me_compute(ccAv1_s *ccAv1, int block_x, int block_y, 
     }
 
     const uint8_t *pred = cc_get_plane_pred_cached(ccAv1, ref_img, block_x, block_y, bs, bs, mv8, EIGHTTAP_REGULAR, 0);
-    const uint32_t sse = aom_sse(src, src_stride, pred, bs, bs, bs);
+    const uint32_t sse = (uint32_t)aom_sse(src, src_stride, pred, bs, bs, bs);
     int64_t rsum = 0;
     for (int r = 0; r < bs; ++r) {
         for (int c = 0; c < bs; ++c) rsum += (int)src[r * src_stride + c] - (int)pred[r * bs + c];
@@ -2372,7 +2354,6 @@ int inter_prediction(
     int err = 0;
     const int fm_lt = (ccAv1->fast_mode && ccAv1->encoding_stage == 0);
     const int n_pl_iter = fm_lt ? 1 : 3;
-    int num_planes=3;
     int ref_stride;
     int dst_stride;
     int n_top_px=0;
@@ -2382,7 +2363,7 @@ int inter_prediction(
     const int txwpx = tx_size_wide[tx_size];
     const int txhpx = tx_size_high[tx_size];
     int sbcounter =ccAv1->pccAv1_SB->sb_y*ccAv1->SB_width+ccAv1->pccAv1_SB->sb_x;
-    int skip_mode,is_inter=1;
+    int is_inter = 1;
 
 //    printf("mb: %d,%d\n",block_x>>2,block_y>>2);
 
@@ -2583,7 +2564,6 @@ int inter_prediction(
 
             for (int plane = 0; plane < n_pl_iter; ++plane)
             {
-                int pixel_offset = ccAv1->pccAv1_SB->pixel_offset[plane];
                 int block_y_pixel = ((block_y+j1)>>(plane>0));
                 int block_x_pixel = ((block_x+i1)>>(plane>0));
                 unsigned char *pYUV = ccAv1->pRecon_frame->frame[plane];

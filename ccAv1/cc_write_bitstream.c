@@ -443,10 +443,9 @@ int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x,
 }
 int cc_get_intra_inter_context(ccAv1_s *ccAv1,int block_x,
                                int block_y) {
-    int has_above =0,above=0;
-    int has_left =0,left=0;
+    int has_above = 0;
+    int has_left = 0;
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
 
     MB_MODE_INFO * above_mi = NULL;
     MB_MODE_INFO * left_mi = NULL;
@@ -556,7 +555,6 @@ void cc_write_filter_intra_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int
 }
 int cc_get_palette_mode_ctx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size) {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
     MB_MODE_INFO * above_mi = NULL;
     MB_MODE_INFO * left_mi = NULL;
 
@@ -571,7 +569,6 @@ int cc_get_palette_mode_ctx(ccAv1_s *ccAv1, int block_x,int block_y,int block_si
 int cc_get_palette_cache(ccAv1_s *ccAv1, int block_x,int block_y,int block_size, int plane,
                           uint16_t *cache) {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
     MB_MODE_INFO * above_mi = NULL;
     MB_MODE_INFO * left_mi = NULL;
 
@@ -598,11 +595,11 @@ int cc_get_palette_cache(ccAv1_s *ccAv1, int block_x,int block_y,int block_size,
     uint16_t v_left = left_colors[left_idx];
     if (v_left < v_above) {
       palette_add_to_cache(cache, &n, v_left);
-      ++left_idx, --left_n;
+      ++left_idx; --left_n;
     } else {
       palette_add_to_cache(cache, &n, v_above);
-      ++above_idx, --above_n;
-      if (v_left == v_above) ++left_idx, --left_n;
+      ++above_idx; --above_n;
+      if (v_left == v_above) { ++left_idx; --left_n; }
     }
   }
   while (above_n-- > 0) {
