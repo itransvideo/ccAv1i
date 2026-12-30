@@ -10,35 +10,10 @@
 #include "av1/encoder/encodetxb.h"
 #include "av1/common/reconintra.h"
 #include "av1/common/av1_common_int.h"
+#include "cc_libaom_decls.h"
 
-#if DUMP_BITSTREAM
-extern FILE *dumpBitstream;
-extern int counter1;
-#endif
 
-extern  void write_intra_y_mode_kf(FRAME_CONTEXT *frame_ctx,
-                                             const MB_MODE_INFO *mi,
-                                             const MB_MODE_INFO *above_mi,
-                                             const MB_MODE_INFO *left_mi,
-                                             PREDICTION_MODE mode,
-                                             aom_writer *w);
-extern  void write_intra_uv_mode(FRAME_CONTEXT *frame_ctx,
-                                 UV_PREDICTION_MODE uv_mode,
-                                 PREDICTION_MODE y_mode,
-                                 CFL_ALLOWED_TYPE cfl_allowed,
-                                 aom_writer *w);
 
-extern  void write_golomb(aom_writer *w, int level);
-extern void palette_add_to_cache(uint16_t *cache, int *n, uint16_t val);
-extern int av1_index_color_cache(const uint16_t *color_cache, int n_cache,
-                                 const uint16_t *colors, int n_colors,
-                                 uint8_t *cache_color_found, int *out_cache_colors);
-extern void delta_encode_palette_colors(const int *colors, int num,
-                                        int bit_depth, int min_val,
-                                        aom_writer *w);
-extern int av1_get_palette_delta_bits_v(const PALETTE_MODE_INFO *const pmi,
-                                        int bit_depth, int *zero_count,
-                                        int *min_bits);
 
 static INLINE int cc_get_palette_bsize_ctx(BLOCK_SIZE bsize) {
   assert(bsize < BLOCK_SIZES_ALL);
@@ -130,13 +105,6 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
     const int eset =
         get_ext_tx_set(tx_size, is_inter, reduced_tx_set);
     MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
-#if DUMP_BITSTREAM
-    if(0)
-    {
-        fprintf(dumpBitstream,"txs_ctx %d, txb_skip_ctx %d eob %d\n",txs_ctx,txb_skip_ctx,eob);
-        fflush(dumpBitstream);
-    }
-#endif
     
   aom_write_symbol(ccAv1->w, eob == 0, ec_ctx->txb_skip_cdf[txs_ctx][txb_skip_ctx], 2);
   if (eob == 0) return;
@@ -272,13 +240,6 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
       if (c == 0) {
         const int dc_sign_ctx =
             (entropy_ctx[block] >> DC_SIGN_CTX_SHIFT) & DC_SIGN_CTX_MASK;
-#if DUMP_BITSTREAM
-          if(0)
-          {
-              fprintf(dumpBitstream,"plane_type %d, dc_sign_ctx %d \n",plane_type,dc_sign_ctx);
-              fflush(dumpBitstream);
-          }
-#endif
         aom_write_symbol(ccAv1->w, sign, ec_ctx->dc_sign_cdf[plane_type][dc_sign_ctx],
                          2);
       } else {
@@ -566,19 +527,6 @@ void cc_write_tx_size_vartx(ccAv1_s *ccAv1, int block_x,int block_y,int block_si
     }
     aom_write_symbol(ccAv1->w, 0, ccAv1->tile_ctx->txfm_partition_cdf[ctx], 2);
 
-#if 0
-    const TX_SIZE sub_txs = sub_tx_size_map[tx_size];
-    const int bsw = tx_size_wide_unit[sub_txs];
-    const int bsh = tx_size_high_unit[sub_txs];
-
-    for (int row = 0; row < tx_size_high_unit[tx_size]; row += bsh) {
-      const int offsetr = blk_row + row;
-      for (int col = 0; col < tx_size_wide_unit[tx_size]; col += bsw) {
-        const int offsetc = blk_col + col;
-        write_tx_size_vartx(xd, mbmi, sub_txs, depth + 1, offsetr, offsetc, w);
-      }
-    }
-#endif
 }
 void cc_write_filter_intra_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
 {

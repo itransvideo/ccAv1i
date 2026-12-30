@@ -32,12 +32,6 @@
 extern "C" {
 #endif
 
-#if DUMP_BITSTREAM
-extern FILE *dumpBitstream;
-extern int counter1;
-extern int startlog;
-#endif
-extern int *pEncoding_stage;
 
 struct aom_writer {
   unsigned int pos;
@@ -95,19 +89,6 @@ static INLINE void aom_write(aom_writer *w, int bit, int probability) {
 }
 
 static INLINE void aom_write_bit(aom_writer *w, int bit) {
-#if DUMP_BITSTREAM
-    if((dumpBitstream!=NULL)&(*pEncoding_stage)&0)
-    {
-        if(counter1==91032)
-            printf("");
-        if(counter1>startlog)
-        {
-            fprintf(dumpBitstream,"%d: bit1 %d \n",counter1,bit);
-            fflush(dumpBitstream);
-        }
-        counter1++;
-    }
-#endif
   aom_write(w, bit, 128);  // aom_prob_half
 }
 
@@ -136,19 +117,6 @@ static INLINE void aom_write_symbol(aom_writer *w, int symb, aom_cdf_prob *cdf,
     return;
   }
   aom_write_cdf(w, symb, cdf, nsymbs);
-#if DUMP_BITSTREAM
-    if((dumpBitstream!=NULL)&(*pEncoding_stage))
-    {
-        if(counter1==198)
-            printf("");
-        if(counter1>startlog)
-        {
-            fprintf(dumpBitstream,"%d: pos %d, symb %d,cdf %u\n",counter1,w->pos,symb,*cdf);
-            fflush(dumpBitstream);
-        }
-        counter1++;
-    }
-#endif
   if (w->allow_update_cdf) update_cdf(cdf, symb, nsymbs);
 }
 

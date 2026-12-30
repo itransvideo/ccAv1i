@@ -239,4 +239,10 @@ void cc_sms_ml_partition_flags(ccAv1_s *ccAv1, int block_x, int block_y, int blo
 void cc_encode_free(ccAv1_s *ccAv1);
 void cc_clear_context(ccAv1_s* pccAv1);
 
+int cc_encode_SB(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
+int cc_palette_tokenize_map(ccAv1_s *ccAv1,int block_x,int block_y,int block_size, int plane);
+void cc_set_q_index(const EncQuantDequantParams *enc_quant_dequant_params, int qindex, struct macroblock_plane *plane);
+uint32_t cc_write_tile_group_header(uint8_t *const dst, int start_tile, int end_tile, int tiles_log2, int tile_start_and_end_present_flag);
+int cc_write_uncompressed_header_obu( ccAv1_s * enc_handle, struct aom_write_bit_buffer *saved_wb, struct aom_write_bit_buffer *wb);
+
 #endif /* cc_video_enc_h */

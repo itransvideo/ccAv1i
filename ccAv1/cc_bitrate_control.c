@@ -6,6 +6,7 @@
 //
 
 #include "cc_bitrate_control.h"
+#include "cc_libaom_decls.h"
 #define MIN_BPB_FACTOR 0.005
 #define MAX_BPB_FACTOR 50
 #define BPER_MB_NORMBITS 9

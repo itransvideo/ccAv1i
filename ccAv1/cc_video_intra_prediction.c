@@ -17,65 +17,20 @@
 #include "av1/encoder/encodetxb.h"
 #include "cc_video_enc.h"
 #include "cc_write_bitstream.h"
+#include "cc_libaom_decls.h"
 
-#if DUMP_DATA
-extern FILE *dumpData;
-#endif
 #if (DEBUG_MODE==2)
-extern FILE *debugData;
-extern FILE *debugData_colormap;
 #endif
 
-const BLOCK_SIZE ss_size_lookup[BLOCK_SIZES_ALL][2][2] = {
-  //  ss_x == 0      ss_x == 0          ss_x == 1      ss_x == 1
-  //  ss_y == 0      ss_y == 1          ss_y == 0      ss_y == 1
-  { { BLOCK_4X4,     BLOCK_4X4 },     { BLOCK_4X4,     BLOCK_4X4 } },
-  { { BLOCK_4X8,     BLOCK_4X4 },     { BLOCK_INVALID, BLOCK_4X4 } },
-  { { BLOCK_8X4,     BLOCK_INVALID }, { BLOCK_4X4,     BLOCK_4X4 } },
-  { { BLOCK_8X8,     BLOCK_8X4 },     { BLOCK_4X8,     BLOCK_4X4 } },
-  { { BLOCK_8X16,    BLOCK_8X8 },     { BLOCK_INVALID, BLOCK_4X8 } },
-  { { BLOCK_16X8,    BLOCK_INVALID }, { BLOCK_8X8,     BLOCK_8X4 } },
-  { { BLOCK_16X16,   BLOCK_16X8 },    { BLOCK_8X16,    BLOCK_8X8 } },
-  { { BLOCK_16X32,   BLOCK_16X16 },   { BLOCK_INVALID, BLOCK_8X16 } },
-  { { BLOCK_32X16,   BLOCK_INVALID }, { BLOCK_16X16,   BLOCK_16X8 } },
-  { { BLOCK_32X32,   BLOCK_32X16 },   { BLOCK_16X32,   BLOCK_16X16 } },
-  { { BLOCK_32X64,   BLOCK_32X32 },   { BLOCK_INVALID, BLOCK_16X32 } },
-  { { BLOCK_64X32,   BLOCK_INVALID }, { BLOCK_32X32,   BLOCK_32X16 } },
-  { { BLOCK_64X64,   BLOCK_64X32 },   { BLOCK_32X64,   BLOCK_32X32 } },
-  { { BLOCK_64X128,  BLOCK_64X64 },   { BLOCK_INVALID, BLOCK_32X64 } },
-  { { BLOCK_128X64,  BLOCK_INVALID }, { BLOCK_64X64,   BLOCK_64X32 } },
-  { { BLOCK_128X128, BLOCK_128X64 },  { BLOCK_64X128,  BLOCK_64X64 } },
-  { { BLOCK_4X16,    BLOCK_4X8 },     { BLOCK_INVALID, BLOCK_4X8 } },
-  { { BLOCK_16X4,    BLOCK_INVALID }, { BLOCK_8X4,     BLOCK_8X4 } },
-  { { BLOCK_8X32,    BLOCK_8X16 },    { BLOCK_INVALID, BLOCK_4X16 } },
-  { { BLOCK_32X8,    BLOCK_INVALID }, { BLOCK_16X8,    BLOCK_16X4 } },
-  { { BLOCK_16X64,   BLOCK_16X32 },   { BLOCK_INVALID, BLOCK_8X32 } },
-  { { BLOCK_64X16,   BLOCK_INVALID }, { BLOCK_32X16,   BLOCK_32X8 } }
-};
 
-extern void build_intra_predictors(
-    const uint8_t *ref, int ref_stride, uint8_t *dst, int dst_stride,
-    PREDICTION_MODE mode, int p_angle, FILTER_INTRA_MODE filter_intra_mode,
-    TX_SIZE tx_size, int disable_edge_filter, int n_top_px, int n_topright_px,
-    int n_left_px, int n_bottomleft_px, int intra_edge_filter_type);
 
-extern void av1_fwd_txfm(const int16_t *src_diff, tran_low_t *coeff, int diff_stride,
-                         TxfmParam *txfm_param);
 
 AV1_QUANT_FACADE quant_func_list[AV1_XFORM_QUANT_TYPES] = {
     av1_quantize_fp_facade, av1_quantize_b_facade, av1_quantize_dc_facade, NULL
   };
-extern uint8_t av1_get_txb_entropy_context(const tran_low_t *qcoeff,
-                                           const SCAN_ORDER *scan_order, int eob);
 
-extern  int av1_fast_palette_color_index_context(
-                                                 const uint8_t *color_map, int stride, int r, int c, int *color_idx) ;
 
-extern void pack_map_tokens(aom_writer *w, const TokenExtra **tp,
-                            int n, int num, MapCdf map_pb_cdf);
 
-extern void av1_count_colors(const uint8_t *src, int stride, int rows, int cols,
-                             int *val_count, int *num_colors);
 
 void cc_set_q_index(const EncQuantDequantParams *enc_quant_dequant_params,
                      int qindex, struct macroblock_plane *plane) {

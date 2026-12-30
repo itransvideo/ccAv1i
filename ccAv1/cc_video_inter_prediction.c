@@ -18,17 +18,11 @@
 #include "av1/encoder/encodetxb.h"
 #include "cc_write_bitstream.h"
 #include "config/aom_dsp_rtcd.h"
+#include "cc_libaom_decls.h"
 
-#if DUMP_DATA
-extern FILE *dumpData;
-#endif
 #if (DEBUG_MODE==2)
-extern FILE *debugData;
-extern FILE *debugData_colormap;
 #endif
-extern FILE *enc_dec_debug;
 
-extern const BLOCK_SIZE ss_size_lookup[BLOCK_SIZES_ALL][2][2];
 
 static INLINE TX_TYPE cc_inter_uv_tx_type(TX_SIZE uv_tx, TX_TYPE luma_tt, bool reduced_tx_set) {
     if (txsize_sqr_up_map[uv_tx] > TX_32X32) return DCT_DCT;
@@ -41,53 +35,15 @@ int cc_fast_rate_on = 0;
 unsigned long long cc_fast_rate_acc = 0;
 uint16_t cc_rate_cost_lut[32768] = {0};
 
-extern void av1_fwd_txfm(const int16_t *src_diff, tran_low_t *coeff, int diff_stride,
-                         TxfmParam *txfm_param);
 
-extern AV1_QUANT_FACADE quant_func_list[AV1_XFORM_QUANT_TYPES];
-extern uint8_t av1_get_txb_entropy_context(const tran_low_t *qcoeff,
-                                           const SCAN_ORDER *scan_order, int eob);
 
-extern void cc_set_q_index(const EncQuantDequantParams *enc_quant_dequant_params,
-                           int qindex, struct macroblock_plane *plane);
 
-extern void build_intra_predictors(
-    const uint8_t *ref, int ref_stride, uint8_t *dst, int dst_stride,
-    PREDICTION_MODE mode, int p_angle, FILTER_INTRA_MODE filter_intra_mode,
-    TX_SIZE tx_size, int disable_edge_filter, int n_top_px, int n_topright_px,
-    int n_left_px, int n_bottomleft_px, int intra_edge_filter_type);
 
-extern void enc_calc_subpel_params(const MV *const src_mv,
-                                   InterPredParams *const inter_pred_params,
-                                   uint8_t **pre,
-                                   SubpelParams *subpel_params,
-                                   int *src_stride);
-extern  int unscaled_value(int val, const struct scale_factors *sf) ;
 
-extern void encode_mv_component(aom_writer *w, int comp, nmv_component *mvcomp,
-                                MvSubpelPrecision precision);
 
-extern unsigned int sad(const uint8_t *a, int a_stride, const uint8_t *b,
-                               int b_stride, int width, int height);
 
-extern void aom_var_filter_block2d_bil_first_pass_c(const uint8_t *a, uint16_t *b,
-                                                    unsigned int src_pixels_per_line,
-                                                    unsigned int pixel_step,
-                                                    unsigned int output_height,
-                                                    unsigned int output_width,
-                                                    const uint8_t *filter);
-extern void aom_var_filter_block2d_bil_second_pass_c(const uint16_t *a, uint8_t *b,
-                                                     unsigned int src_pixels_per_line,
-                                                     unsigned int pixel_step,
-                                                     unsigned int output_height,
-                                                     unsigned int output_width,
-                                                     const uint8_t *filter);
 
-extern void variance(const uint8_t *a, int a_stride, const uint8_t *b,
-                     int b_stride, int w, int h, uint32_t *sse, int *sum);
 
-extern int cc_palette_tokenize_map(ccAv1_s *ccAv1,int block_x,int block_y,int block_size, int plane);
-extern int intra_palette_prediction(ccAv1_s *ccAv1,int block_x,int block_y,int block_size,int plane, unsigned char *dst,int dst_stride);
 
 
 #define CLIP(x, lo, hi) ((x) < (lo) ? (lo) : (x) > (hi) ? (hi) : (x))
@@ -351,46 +307,6 @@ int cc_get_ref_mode_ctx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
         }
         idx_col-=stride;
     }
-#if 0
-    for(int row=row_start;row>=-16;row-=stride)
-    {
-        if(((block_y+row)>>2)>0)
-        {
-            MB_MODE_INFO* ptop = ccAv1->mi_grid_base[p4x4+(-1+(row>>2))*ccAv1->mi_grid_base_stride];
-            for(int i=0;i<block_size>>2;)
-            {
-                int max_weight = row>-16?4:2;
-                cc_add_ref_mv_candidate(ptop,LAST_FRAME,&ccAv1->refmv_count,&row_match_count,&dummy_newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,AOMMIN(max_weight,mi_size_high[ptop->bsize])*AOMMIN(block_size>>2,mi_size_wide[ptop->bsize]));
-
-                i+=mi_size_wide[ptop->bsize];
-                if(stride<mi_size_high[ptop->bsize]*4)
-                    stride =mi_size_high[ptop->bsize]*4;
-
-//                ptop+=mi_size_wide[ptop->bsize];
-                ptop=ccAv1->mi_grid_base[p4x4+(-1+(row>>2))*ccAv1->mi_grid_base_stride+i];
-            }
-        }
-    }
-    stride = 8;
-    for(int col=col_start;col>=-16;col-=stride)
-    {
-        if(((block_x+col)>>2)>0)
-        {
-            MB_MODE_INFO* pleft = ccAv1->mi_grid_base[p4x4-1+(col>>2)];
-            for(int i=0;i<block_size>>2;)
-            {
-                int max_weight = col>-16?4:2;
-                cc_add_ref_mv_candidate(pleft,LAST_FRAME,&ccAv1->refmv_count,&col_match_count,&dummy_newmv_count,ref_mv_stack,ccAv1->ref_mv_weight,AOMMIN(max_weight,mi_size_wide[pleft->bsize])*AOMMIN(block_size>>2,mi_size_high[pleft->bsize]));
-
-                i+=mi_size_high[pleft->bsize];
-                if(stride<mi_size_wide[pleft->bsize]*4)
-                    stride =mi_size_wide[pleft->bsize]*4;
-//                pleft+=ccAv1->mi_grid_base_stride*mi_size_high[pleft->bsize];
-                pleft=ccAv1->mi_grid_base[p4x4-1+(col>>2)+i*ccAv1->mi_grid_base_stride];
-            }
-        }
-    }
-#endif
     uint8_t ref_match_count = (row_match_count > 0) + (col_match_count > 0);
     
     int ref_frame = 1;
@@ -915,7 +831,6 @@ static void cc_set_neighbors_ref_counts_local(ccAv1_s *ccAv1, int block_x, int b
     }
 }
 
-extern int av1_get_pred_context_switchable_interp(const MACROBLOCKD *xd, int dir);
 static int cc_get_switchable_filter_ctx(ccAv1_s *ccAv1, int block_x, int block_y) {
     MACROBLOCKD *xd = &((CCRdoScratch *)ccAv1->rdo_scratch)->filter_ctx_xd;
     const int p4 = (block_x >> 2) + (block_y >> 2) * ccAv1->mi_grid_base_stride;
@@ -1559,7 +1474,7 @@ static void cc_find_inter_mode_fast(ccAv1_s *ccAv1, int block_x, int block_y,
     const int fm_topk = 5, fm_jtopk = 2, fm_intra_n = 1, fm_sms_mv = 0, fm_g_search = 1, fm_yn = 8, fm_jfilt = (ccAv1->fast_mode == 1) ? 1 : 0;
     BLOCK_SIZE bsize = subsize_lookup[0][(int)(log2(block_size >> 2))];
     const TX_SIZE luma_tx_size = AOMMIN(TX_64X64, max_txsize_lookup[bsize]);
-    const TX_SIZE uv_tx_size = max_txsize_rect_lookup[ss_size_lookup[bsize][1][1]];
+    const TX_SIZE uv_tx_size = max_txsize_rect_lookup[av1_ss_size_lookup[bsize][1][1]];
     const int bw = tx_size_wide[luma_tx_size] >> 2;
     const int bh = tx_size_high[luma_tx_size] >> 2;
     const int w_px = tx_size_wide[luma_tx_size], h_px = tx_size_high[luma_tx_size];
@@ -1940,7 +1855,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
 
     BLOCK_SIZE bsize = subsize_lookup[0][(int)(log2(block_size >> 2))];
     const TX_SIZE luma_tx_size = AOMMIN(TX_64X64, max_txsize_lookup[bsize]);
-    const TX_SIZE uv_tx_size = max_txsize_rect_lookup[ss_size_lookup[bsize][1][1]];
+    const TX_SIZE uv_tx_size = max_txsize_rect_lookup[av1_ss_size_lookup[bsize][1][1]];
     const int bw = tx_size_wide[luma_tx_size] >> 2;
     const int bh = tx_size_high[luma_tx_size] >> 2;
     CCStdMvRefs std_l;
@@ -2706,7 +2621,7 @@ int inter_prediction(
             const TX_SIZE luma_tx_size = AOMMIN(TX_64X64, max_txsize_lookup[bsize]);
             MACROBLOCKD *xd_intra_pre = is_inter ? NULL : cc_setup_if_xd(ccAv1, block_x+i1, block_y+j1, bsize, luma_tx_size);
             if (!is_inter && !rent) {
-                const TX_SIZE uv_tx_sz = max_txsize_rect_lookup[ss_size_lookup[bsize][1][1]];
+                const TX_SIZE uv_tx_sz = max_txsize_rect_lookup[av1_ss_size_lookup[bsize][1][1]];
                 const int q_i = ccAv1->enc_quant_dequant_params.dequants.y_dequant_QTX[mbmi->current_qindex][0];
                 const int64_t rdmult_i = (int64_t)(0.06 * (double)q_i * (double)q_i * (3.2 + 0.0015 * (double)q_i));
                 chosen_intra_tx = cc_inter_intra_select_tx_type(ccAv1, &block_std_refs, block_x+i1, block_y+j1,
@@ -2750,7 +2665,7 @@ int inter_prediction(
                 dst_stride = ref_stride = ccAv1->pRecon_frame->stride[plane];
 
                 TX_SIZE this_tx = luma_tx_size;
-                if (plane>0) this_tx = max_txsize_rect_lookup[ss_size_lookup[bsize][plane>0][plane>0]];
+                if (plane>0) this_tx = max_txsize_rect_lookup[av1_ss_size_lookup[bsize][plane>0][plane>0]];
                 plane_tx[plane] = this_tx;
 
                 if (is_inter)

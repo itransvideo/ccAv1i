@@ -13,40 +13,19 @@
 #include "cc_video_intra_prediction.h"
 #include "cc_video_inter_prediction.h"
 #include "cc_write_bitstream.h"
+#include "cc_libaom_decls.h"
 
 
 
-extern size_t av1_obu_memmove(size_t obu_header_size, size_t obu_payload_size,uint8_t *data);
 
-extern int cc_write_uncompressed_header_obu(
-                                            ccAv1_s * enc_handle,
-                                            struct aom_write_bit_buffer *saved_wb,
-                                            struct aom_write_bit_buffer *wb);
 
-extern uint32_t cc_write_tile_group_header(uint8_t *const dst, int start_tile,
-                                           int end_tile, int tiles_log2,
-                                           int tile_start_and_end_present_flag);
 
-extern int get_refresh_idx(RefFrameMapPair ref_frame_map_pairs[REF_FRAMES],
-                                  int update_arf,
-                                  int cur_frame_disp);
 
-extern  const int16_t ac_qlookup_QTX[QINDEX_RANGE];
-extern void update_sharpness(loop_filter_info_n *lfi, int sharpness_lvl);
 
-extern const SEG_LVL_FEATURES seg_lvl_lf_lut[MAX_MB_PLANE][2];
 
-extern int kf_low_motion_minq_8[QINDEX_RANGE];
-extern int kf_high_motion_minq_8[QINDEX_RANGE];
 
-extern int cc_encode_SB(int block_x,int block_y,int block_size,ccAv1_s *ccAv1);
-extern BLOCK_SIZE getBsize(int block_size);
 
-#if DUMP_DATA
-extern FILE *dumpData;
-#endif
 #if (DEBUG_MODE==2)
-extern FILE *debugData;
 #endif
 
 void cc_updata_ref_frame(ccAv1_s *ccAv1)
@@ -205,13 +184,6 @@ int cc_inter_frame_update_refframes(ccAv1_s *ccAv1)
         primary_ref_frame = ref_frame - LAST_FRAME;
       }
     }
-#if DUMP_DATA
-    fprintf(dumpData,"remapped_ref_idx:\n" );
-    for(int i=0;i<REF_FRAMES;i++)
-        fprintf(dumpData,"%4d,", ccAv1->remapped_ref_idx[i]);
-    fprintf(dumpData,"\n primary_ref_frame %d,wanted_fb %d\n", primary_ref_frame,wanted_fb);
-    fflush(dumpData);
-#endif
     ccAv1->features.primary_ref_frame=primary_ref_frame;
     return 0;
 }
@@ -221,19 +193,6 @@ void cc_init_ref_map_pair(
     memset(ref_frame_map_pairs, -1, sizeof(*ref_frame_map_pairs) * REF_FRAMES);
     return;
   }
-#if DUMP_DATA
-    if(1)
-    {
-        fprintf(dumpData,"ref_frame_map :\n");
-        for (int map_idx = 0; map_idx < REF_FRAMES; map_idx++)
-        {
-            if(ccAv1->ref_frame_map[map_idx]!=NULL)
-                fprintf(dumpData,"%4d, ",ccAv1->ref_frame_map[map_idx]->ref_count);
-        }
-        fprintf(dumpData,"\n");
-        fflush(dumpData);
-    }
-#endif
   memset(ref_frame_map_pairs, 0, sizeof(*ref_frame_map_pairs) * REF_FRAMES);
   for (int map_idx = 0; map_idx < REF_FRAMES; map_idx++) {
     // Get reference frame buffer.
@@ -262,9 +221,6 @@ void cc_init_ref_map_pair(
   }
     
 }
-extern void av1_get_ref_frames(RefFrameMapPair ref_frame_map_pairs[REF_FRAMES],
-                               int cur_frame_disp,
-                               int remapped_ref_idx[REF_FRAMES]);
 const MV_REFERENCE_FRAME
     cc_ref_frame_priority_order[INTER_REFS_PER_FRAME] = {
       LAST_FRAME,    ALTREF_FRAME, BWDREF_FRAME, GOLDEN_FRAME,
@@ -334,12 +290,6 @@ void cc_assign_frame_buffer_p(RefCntBuffer **lhs_ptr,
     assert(old_ptr->ref_count > 0);
     // One less reference to the buffer at 'old_ptr', so decrease ref count.
     --old_ptr->ref_count;
-#if DUMP_DATA
-      if(1)
-      {
-      fprintf(dumpData,"assign_frame_buffer_p: old_ptr->ref_count %d :\n",old_ptr->ref_count);
-      }
-#endif
   }
 
   *lhs_ptr = rhs_ptr;
@@ -378,12 +328,6 @@ int cc_assign_cur_frame_new_fb(ccAv1_s *ccAv1)
 {
     if (ccAv1->cur_frame != NULL) {
       --ccAv1->cur_frame->ref_count;
-#if DUMP_DATA
-        if(1)
-        {
-        fprintf(dumpData,"assign_cur_frame_new_fb: cur_frame->ref_count %d :\n",ccAv1->cur_frame->ref_count);
-        }
-#endif
         ccAv1->cur_frame = NULL;
     }
 
@@ -405,16 +349,6 @@ int cc_get_free_ref_map_index(RefFrameMapPair ref_map_pairs[REF_FRAMES]) {
 int cc_av1_get_refresh_frame_flags(ccAv1_s *ccAv1,RefFrameMapPair ref_frame_map_pairs[REF_FRAMES])
 {
     int refresh_mask = 0;
-#if DUMP_DATA
-    if(0)
-    {
-        fprintf(dumpData,"av1_get_refresh_frame_flags: ref_map_pairs");
-        for (int idx = 0; idx < REF_FRAMES; ++idx)
-          fprintf(dumpData,"%4d, ",ref_frame_map_pairs[idx].disp_order);
-        fprintf(dumpData,"\n");
-
-    }
-#endif
     if (ccAv1->update_type[ccAv1->gf_frame_index] == KF_UPDATE)
     {
         ccAv1->current_frame.refresh_frame_flags  = SELECT_ALL_BUF_SLOTS;
@@ -504,12 +438,6 @@ int cc_release_scaled_references(ccAv1_s *ccAv1)
       RefCntBuffer *const buf = ccAv1->scaled_ref_buf[i];
       if (buf != NULL) {
         --buf->ref_count;
-#if DUMP_DATA
-          if(1)
-          {
-          fprintf(dumpData,"cc_release_scaled_references: buf->ref_count %d :\n",buf->ref_count);
-          }
-#endif
         ccAv1->scaled_ref_buf[i] = NULL;
       }
     }
@@ -605,11 +533,6 @@ void cc_loop_filter_frame_init(ccAv1_s *ccAv1,int plane_start,int plane_end)
       }
     }
 }
-extern const int mode_lf_lut[];
-extern const uint32_t vert_filter_length_luma[TX_SIZES_ALL][TX_SIZES_ALL];
-extern const uint32_t vert_filter_length_chroma[TX_SIZES_ALL][TX_SIZES_ALL];
-extern const uint32_t horz_filter_length_luma[TX_SIZES_ALL][TX_SIZES_ALL];
-extern const uint32_t horz_filter_length_chroma[TX_SIZES_ALL][TX_SIZES_ALL];
 
 void cc_filter_vert(ccAv1_s*ccAv1,uint8_t *dst, int dst_stride, AV1_DEBLOCKING_PARAMETERS *params)
 {

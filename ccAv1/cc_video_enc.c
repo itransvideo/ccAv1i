@@ -18,15 +18,8 @@
 #include "cc_write_bitstream.h"
 #include "cc_video_frame.h"
 #include "cc_bitrate_control.h"
+#include "cc_libaom_decls.h"
 
-
-#if DUMP_BITSTREAM
-FILE *dumpBitstream=NULL;
-#endif
-#if DUMP_DATA
-FILE *dumpData=NULL;
-#endif
-int counter1=0;
 
 #if (DEBUG_MODE==2)
 FILE *debugData = NULL;
@@ -35,15 +28,6 @@ FILE *debugData_colormap = NULL;
 
 FILE *enc_dec_debug = NULL;
 
-extern void init_intra_predictors_internal(void);
-extern size_t av1_obu_memmove(size_t obu_header_size, size_t obu_payload_size,uint8_t *data);
-extern int get_q_ctx(int q);
-extern void write_frame_interp_filter(InterpFilter filter, struct aom_write_bit_buffer *wb) ;
-extern const nmv_context default_nmv_context;
-extern void update_sharpness(loop_filter_info_n *lfi, int sharpness_lvl);
-extern void set_default_lf_deltas(struct loopfilter *lf);
-extern int quantizer_to_qindex[];
-extern int16_t av1_dc_quant_QTX(int qindex, int delta, aom_bit_depth_t bit_depth);
 
 static int cc_hier_l0_qindex(int base_q) {
     const double ratio = 0.2 + (1.0 - (double)base_q / 255.0) * 0.2;
@@ -251,14 +235,6 @@ int cc_encode_frame(
     ccAv1->cur_frame->display_order_hint = ccAv1->frame_number;
     set_default_lf_deltas(&ccAv1->lf);
 
-#if DUMP_DATA
-    if(1)
-    {
-        fprintf(dumpData,"primary_ref_frame %d,ref_frame_flags %d,refresh_frame_flags %d\n", ccAv1->features.primary_ref_frame, ccAv1->ref_frame_flags, ccAv1->current_frame.refresh_frame_flags);
-        fflush(dumpData);
-
-    }
-#endif
 
 //    ccAv1->current_frame.refresh_frame_flags = 2;
     ccAv1->tile_ctx = ccAv1->fc;
@@ -912,30 +888,6 @@ static AOM_INLINE void cc_encode_loopfilter(ccAv1_s *cm,
   if (!meaningful) {
     return;
   }
-#if 0
-  const RefCntBuffer *buf = get_primary_ref_frame_buf(cm);
-  int8_t last_ref_deltas[REF_FRAMES];
-  int8_t last_mode_deltas[MAX_MODE_LF_DELTAS];
-  if (buf == NULL) {
-    av1_set_default_ref_deltas(last_ref_deltas);
-    av1_set_default_mode_deltas(last_mode_deltas);
-  } else {
-    memcpy(last_ref_deltas, buf->ref_deltas, REF_FRAMES);
-    memcpy(last_mode_deltas, buf->mode_deltas, MAX_MODE_LF_DELTAS);
-  }
-  for (int i = 0; i < REF_FRAMES; i++) {
-    const int delta = lf->ref_deltas[i];
-    const int changed = delta != last_ref_deltas[i];
-    aom_wb_write_bit(wb, changed);
-    if (changed) aom_wb_write_inv_signed_literal(wb, delta, 6);
-  }
-  for (int i = 0; i < MAX_MODE_LF_DELTAS; i++) {
-    const int delta = lf->mode_deltas[i];
-    const int changed = delta != last_mode_deltas[i];
-    aom_wb_write_bit(wb, changed);
-    if (changed) aom_wb_write_inv_signed_literal(wb, delta, 6);
-  }
-#endif
 }
 
 static AOM_INLINE void cc_encode_cdef(const ccAv1_s *cm,
@@ -1060,34 +1012,6 @@ int cc_write_uncompressed_header_obu(
       aom_wb_write_literal(wb, features->primary_ref_frame, PRIMARY_REF_BITS);
     }
   }
-#if 0
-  if (seq_params->decoder_model_info_present_flag) {
-    aom_wb_write_bit(wb, cpi->ppi->buffer_removal_time_present);
-    if (cpi->ppi->buffer_removal_time_present) {
-      for (int op_num = 0;
-           op_num < seq_params->operating_points_cnt_minus_1 + 1; op_num++) {
-        if (seq_params->op_params[op_num].decoder_model_param_present_flag) {
-          if (seq_params->operating_point_idc[op_num] == 0 ||
-              ((seq_params->operating_point_idc[op_num] >>
-                cm->temporal_layer_id) &
-                   0x1 &&
-               (seq_params->operating_point_idc[op_num] >>
-                (cm->spatial_layer_id + 8)) &
-                   0x1)) {
-            aom_wb_write_unsigned_literal(
-                wb, cm->buffer_removal_times[op_num],
-                seq_params->decoder_model_info.buffer_removal_time_length);
-            cm->buffer_removal_times[op_num]++;
-            if (cm->buffer_removal_times[op_num] == 0) {
-              aom_internal_error(cm->error, AOM_CODEC_UNSUP_BITSTREAM,
-                                 "buffer_removal_time overflowed");
-            }
-          }
-        }
-      }
-    }
-  }
-#endif
   // Shown keyframes and switch-frames automatically refreshes all reference
   // frames.  For all other frame types, we need to write refresh_frame_flags.
   if ((current_frame->frame_type == KEY_FRAME && !enc_handle->show_frame) ||
@@ -1830,12 +1754,6 @@ cleanup:
     if (fp_output_yuv) fclose(fp_output_yuv);
     if (fp_input_yuv) fclose(fp_input_yuv);
     if (enc_dec_debug) { fclose(enc_dec_debug); enc_dec_debug = NULL; }
-#if DUMP_BITSTREAM
-    if (dumpBitstream) { fclose(dumpBitstream); dumpBitstream = NULL; }
-#endif
-#if DUMP_DATA
-    if (dumpData) { fclose(dumpData); dumpData = NULL; }
-#endif
     free(ucp_yuv_frame);
     free(dst);
     free(tile_head);

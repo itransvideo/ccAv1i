@@ -19,12 +19,6 @@
 #include "aom_dsp/recenter.h"
 #include "aom_ports/bitops.h"
 
-#if DUMP_BITSTREAM
-extern FILE *dumpBitstream;
-extern int counter1;
-int startlog = 0;//1*1000*1000;
-#endif
-extern int *pEncoding_stage;
 
 int aom_wb_is_byte_aligned(const struct aom_write_bit_buffer *wb) {
   return (wb->bit_offset % CHAR_BIT == 0);
@@ -35,19 +29,6 @@ uint32_t aom_wb_bytes_written(const struct aom_write_bit_buffer *wb) {
 }
 
 void aom_wb_write_bit(struct aom_write_bit_buffer *wb, int bit) {
-#if DUMP_BITSTREAM
-    if((dumpBitstream!=NULL)&(*pEncoding_stage))
-    {
-        if(counter1==78)
-            printf("");
-        if(counter1>startlog)
-        {
-            fprintf(dumpBitstream,"%d: aom_wb_write_bit %d \n",counter1,bit);
-            fflush(dumpBitstream);
-        }
-        counter1++;
-    }
-#endif
   const int off = (int)wb->bit_offset;
   const int p = off / CHAR_BIT;
   const int q = CHAR_BIT - 1 - off % CHAR_BIT;
@@ -74,19 +55,6 @@ void aom_wb_overwrite_bit(struct aom_write_bit_buffer *wb, int bit) {
 void aom_wb_write_literal(struct aom_write_bit_buffer *wb, int data, int bits) {
   assert(bits <= 31);
   int bit;
-#if DUMP_BITSTREAM
-    if((dumpBitstream!=NULL)&(*pEncoding_stage))
-    {
-        if(counter1==1178648)
-            printf("");
-        if(counter1>startlog)
-        {
-            fprintf(dumpBitstream,"%d: data %d bit %d \n",counter1,data,bits);
-            fflush(dumpBitstream);
-        }
-        counter1++;
-    }
-#endif
   for (bit = bits - 1; bit >= 0; bit--) aom_wb_write_bit(wb, (data >> bit) & 1);
 }
 
@@ -94,19 +62,6 @@ void aom_wb_write_unsigned_literal(struct aom_write_bit_buffer *wb,
                                    uint32_t data, int bits) {
   assert(bits <= 32);
   int bit;
-#if DUMP_BITSTREAM
-    if((dumpBitstream!=NULL)&(*pEncoding_stage))
-    {
-        if(counter1==1178648)
-            printf("");
-        if(counter1>startlog)
-        {
-            fprintf(dumpBitstream,"%d: data %d bit %d \n",counter1,data,bits);
-            fflush(dumpBitstream);
-        }
-        counter1++;
-    }
-#endif
   for (bit = bits - 1; bit >= 0; bit--) aom_wb_write_bit(wb, (data >> bit) & 1);
 }
 
