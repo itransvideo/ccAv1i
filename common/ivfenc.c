@@ -44,9 +44,3 @@ void ivf_write_frame_header(FILE *outfile, int64_t pts, size_t frame_size) {
   fwrite(header, 1, 12, outfile);
 }
 
-void ivf_write_frame_size(FILE *outfile, size_t frame_size) {
-  char header[4];
-
-  mem_put_le32(header, (int)frame_size);
-  fwrite(header, 1, 4, outfile);
-}

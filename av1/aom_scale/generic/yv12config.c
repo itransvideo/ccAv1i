@@ -28,31 +28,6 @@
  ****************************************************************************/
 
 // TODO(jkoleszar): Maybe replace this with struct aom_image
-int aom_free_frame_buffer(YV12_BUFFER_CONFIG *ybf) {
-  if (ybf) {
-    if (ybf->buffer_alloc_sz > 0) {
-      aom_free(ybf->buffer_alloc);
-    }
-#if 0
-#if CONFIG_AV1_ENCODER && !CONFIG_REALTIME_ONLY
-    if (ybf->y_pyramid) {
-      aom_free_pyramid(ybf->y_pyramid);
-    }
-    if (ybf->corners) {
-      av1_free_corner_list(ybf->corners);
-    }
-#endif  // CONFIG_AV1_ENCODER && !CONFIG_REALTIME_ONLY
-#endif
-    aom_remove_metadata_from_frame_buffer(ybf);
-    /* buffer_alloc isn't accessed by most functions.  Rather y_buffer,
-      u_buffer and v_buffer point to buffer_alloc and are used.  Clear out
-      all of this so that a freed pointer isn't inadvertently used */
-    memset(ybf, 0, sizeof(YV12_BUFFER_CONFIG));
-    return 0;
-  }
-
-  return AOM_CODEC_MEM_ERROR;
-}
 
 static int realloc_frame_buffer_aligned(
     YV12_BUFFER_CONFIG *ybf, int width, int height, int ss_x, int ss_y,
@@ -271,21 +246,6 @@ int aom_realloc_frame_buffer(YV12_BUFFER_CONFIG *ybf, int width, int height,
   return AOM_CODEC_MEM_ERROR;
 }
 
-int aom_alloc_frame_buffer(YV12_BUFFER_CONFIG *ybf, int width, int height,
-                           int ss_x, int ss_y, int use_highbitdepth, int border,
-                           int byte_alignment, int num_pyramid_levels,
-                           int alloc_y_plane_only) {
-#if 0
-  if (ybf) {
-    aom_free_frame_buffer(ybf);
-    return aom_realloc_frame_buffer(ybf, width, height, ss_x, ss_y,
-                                    use_highbitdepth, border, byte_alignment,
-                                    NULL, NULL, NULL, num_pyramid_levels,
-                                    alloc_y_plane_only);
-  }
-#endif
-  return AOM_CODEC_MEM_ERROR;
-}
 
 void aom_remove_metadata_from_frame_buffer(YV12_BUFFER_CONFIG *ybf) {
 #if 0

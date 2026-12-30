@@ -604,103 +604,19 @@ static INLINE void highbd_dc_predictor_rect(uint16_t *dst, ptrdiff_t stride,
 
 #undef HIGHBD_DC_SHIFT2
 
-void aom_highbd_dc_predictor_4x8_c(uint16_t *dst, ptrdiff_t stride,
-                                   const uint16_t *above, const uint16_t *left,
-                                   int bd) {
-  highbd_dc_predictor_rect(dst, stride, 4, 8, above, left, bd, 2,
-                           HIGHBD_DC_MULTIPLIER_1X2);
-}
 
-void aom_highbd_dc_predictor_8x4_c(uint16_t *dst, ptrdiff_t stride,
-                                   const uint16_t *above, const uint16_t *left,
-                                   int bd) {
-  highbd_dc_predictor_rect(dst, stride, 8, 4, above, left, bd, 2,
-                           HIGHBD_DC_MULTIPLIER_1X2);
-}
 
-void aom_highbd_dc_predictor_4x16_c(uint16_t *dst, ptrdiff_t stride,
-                                    const uint16_t *above, const uint16_t *left,
-                                    int bd) {
-  highbd_dc_predictor_rect(dst, stride, 4, 16, above, left, bd, 2,
-                           HIGHBD_DC_MULTIPLIER_1X4);
-}
 
-void aom_highbd_dc_predictor_16x4_c(uint16_t *dst, ptrdiff_t stride,
-                                    const uint16_t *above, const uint16_t *left,
-                                    int bd) {
-  highbd_dc_predictor_rect(dst, stride, 16, 4, above, left, bd, 2,
-                           HIGHBD_DC_MULTIPLIER_1X4);
-}
 
-void aom_highbd_dc_predictor_8x16_c(uint16_t *dst, ptrdiff_t stride,
-                                    const uint16_t *above, const uint16_t *left,
-                                    int bd) {
-  highbd_dc_predictor_rect(dst, stride, 8, 16, above, left, bd, 3,
-                           HIGHBD_DC_MULTIPLIER_1X2);
-}
 
-void aom_highbd_dc_predictor_16x8_c(uint16_t *dst, ptrdiff_t stride,
-                                    const uint16_t *above, const uint16_t *left,
-                                    int bd) {
-  highbd_dc_predictor_rect(dst, stride, 16, 8, above, left, bd, 3,
-                           HIGHBD_DC_MULTIPLIER_1X2);
-}
 
-void aom_highbd_dc_predictor_8x32_c(uint16_t *dst, ptrdiff_t stride,
-                                    const uint16_t *above, const uint16_t *left,
-                                    int bd) {
-  highbd_dc_predictor_rect(dst, stride, 8, 32, above, left, bd, 3,
-                           HIGHBD_DC_MULTIPLIER_1X4);
-}
 
-void aom_highbd_dc_predictor_32x8_c(uint16_t *dst, ptrdiff_t stride,
-                                    const uint16_t *above, const uint16_t *left,
-                                    int bd) {
-  highbd_dc_predictor_rect(dst, stride, 32, 8, above, left, bd, 3,
-                           HIGHBD_DC_MULTIPLIER_1X4);
-}
 
-void aom_highbd_dc_predictor_16x32_c(uint16_t *dst, ptrdiff_t stride,
-                                     const uint16_t *above,
-                                     const uint16_t *left, int bd) {
-  highbd_dc_predictor_rect(dst, stride, 16, 32, above, left, bd, 4,
-                           HIGHBD_DC_MULTIPLIER_1X2);
-}
 
-void aom_highbd_dc_predictor_32x16_c(uint16_t *dst, ptrdiff_t stride,
-                                     const uint16_t *above,
-                                     const uint16_t *left, int bd) {
-  highbd_dc_predictor_rect(dst, stride, 32, 16, above, left, bd, 4,
-                           HIGHBD_DC_MULTIPLIER_1X2);
-}
 
-void aom_highbd_dc_predictor_16x64_c(uint16_t *dst, ptrdiff_t stride,
-                                     const uint16_t *above,
-                                     const uint16_t *left, int bd) {
-  highbd_dc_predictor_rect(dst, stride, 16, 64, above, left, bd, 4,
-                           HIGHBD_DC_MULTIPLIER_1X4);
-}
 
-void aom_highbd_dc_predictor_64x16_c(uint16_t *dst, ptrdiff_t stride,
-                                     const uint16_t *above,
-                                     const uint16_t *left, int bd) {
-  highbd_dc_predictor_rect(dst, stride, 64, 16, above, left, bd, 4,
-                           HIGHBD_DC_MULTIPLIER_1X4);
-}
 
-void aom_highbd_dc_predictor_32x64_c(uint16_t *dst, ptrdiff_t stride,
-                                     const uint16_t *above,
-                                     const uint16_t *left, int bd) {
-  highbd_dc_predictor_rect(dst, stride, 32, 64, above, left, bd, 5,
-                           HIGHBD_DC_MULTIPLIER_1X2);
-}
 
-void aom_highbd_dc_predictor_64x32_c(uint16_t *dst, ptrdiff_t stride,
-                                     const uint16_t *above,
-                                     const uint16_t *left, int bd) {
-  highbd_dc_predictor_rect(dst, stride, 64, 32, above, left, bd, 5,
-                           HIGHBD_DC_MULTIPLIER_1X2);
-}
 
 #undef HIGHBD_DC_MULTIPLIER_1X2
 #undef HIGHBD_DC_MULTIPLIER_1X4

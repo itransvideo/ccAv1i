@@ -135,45 +135,6 @@ static INLINE uint16x8_t quantize_lp_8(const int16_t *coeff_ptr,
   return v_nz_mask;
 }
 
-void av1_quantize_lp_neon(const int16_t *coeff_ptr, intptr_t n_coeffs,
-                          const int16_t *round_ptr, const int16_t *quant_ptr,
-                          int16_t *qcoeff_ptr, int16_t *dqcoeff_ptr,
-                          const int16_t *dequant_ptr, uint16_t *eob_ptr,
-                          const int16_t *scan, const int16_t *iscan) {
-  (void)scan;
-  // Quantization pass: All coefficients with index >= zero_flag are
-  // skippable. Note: zero_flag can be zero.
-  const int16x8_t v_zero = vdupq_n_s16(0);
-  int16x8_t v_quant = vld1q_s16(quant_ptr);
-  int16x8_t v_dequant = vld1q_s16(dequant_ptr);
-  int16x8_t v_round = vld1q_s16(round_ptr);
-  int16x8_t v_eobmax_76543210 = vdupq_n_s16(-1);
-  uint16x8_t v_nz_mask;
-  intptr_t count = n_coeffs;
-
-  // process dc and the first seven ac coeffs
-  v_nz_mask = quantize_lp_8(coeff_ptr, qcoeff_ptr, dqcoeff_ptr, v_quant,
-                            v_dequant, v_round, v_zero);
-  v_eobmax_76543210 = get_max_lane_eob(iscan, v_eobmax_76543210, v_nz_mask);
-  // overwrite the dc constants with ac constants
-  v_quant = vdupq_lane_s16(vget_low_s16(v_quant), 1);
-  v_dequant = vdupq_lane_s16(vget_low_s16(v_dequant), 1);
-  v_round = vdupq_lane_s16(vget_low_s16(v_round), 1);
-
-  count -= 8;
-  // now process the rest of the ac coeffs
-  do {
-    coeff_ptr += 8;
-    qcoeff_ptr += 8;
-    dqcoeff_ptr += 8;
-    iscan += 8;
-    v_nz_mask = quantize_lp_8(coeff_ptr, qcoeff_ptr, dqcoeff_ptr, v_quant,
-                              v_dequant, v_round, v_zero);
-    v_eobmax_76543210 = get_max_lane_eob(iscan, v_eobmax_76543210, v_nz_mask);
-    count -= 8;
-  } while (count != 0);
-  *eob_ptr = get_max_eob(v_eobmax_76543210);
-}
 
 static AOM_FORCE_INLINE uint16x8_t quantize_fp_logscale_8(
     const tran_low_t *coeff_ptr, tran_low_t *qcoeff_ptr,

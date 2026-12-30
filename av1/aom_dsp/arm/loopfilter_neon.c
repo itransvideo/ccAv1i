@@ -695,22 +695,7 @@ void aom_lpf_vertical_14_neon(uint8_t *src, int stride, const uint8_t *blimit,
   store_u8_8x16(src - 8, stride, row0, row1, row2, row3);
 }
 
-void aom_lpf_vertical_14_dual_neon(
-    uint8_t *s, int pitch, const uint8_t *blimit0, const uint8_t *limit0,
-    const uint8_t *thresh0, const uint8_t *blimit1, const uint8_t *limit1,
-    const uint8_t *thresh1) {
-  aom_lpf_vertical_14_neon(s, pitch, blimit0, limit0, thresh0);
-  aom_lpf_vertical_14_neon(s + 4 * pitch, pitch, blimit1, limit1, thresh1);
-}
 
-void aom_lpf_vertical_14_quad_neon(uint8_t *s, int pitch, const uint8_t *blimit,
-                                   const uint8_t *limit,
-                                   const uint8_t *thresh) {
-  aom_lpf_vertical_14_dual_neon(s, pitch, blimit, limit, thresh, blimit, limit,
-                                thresh);
-  aom_lpf_vertical_14_dual_neon(s + 2 * MI_SIZE * pitch, pitch, blimit, limit,
-                                thresh, blimit, limit, thresh);
-}
 
 void aom_lpf_vertical_8_neon(uint8_t *src, int stride, const uint8_t *blimit,
                              const uint8_t *limit, const uint8_t *thresh) {
@@ -755,21 +740,7 @@ void aom_lpf_vertical_8_neon(uint8_t *src, int stride, const uint8_t *blimit,
   store_u8_8x4(src - 4, stride, p3q0, p2q1, p1q2, p0q3);
 }
 
-void aom_lpf_vertical_8_dual_neon(uint8_t *s, int pitch, const uint8_t *blimit0,
-                                  const uint8_t *limit0, const uint8_t *thresh0,
-                                  const uint8_t *blimit1, const uint8_t *limit1,
-                                  const uint8_t *thresh1) {
-  aom_lpf_vertical_8_neon(s, pitch, blimit0, limit0, thresh0);
-  aom_lpf_vertical_8_neon(s + 4 * pitch, pitch, blimit1, limit1, thresh1);
-}
 
-void aom_lpf_vertical_8_quad_neon(uint8_t *s, int pitch, const uint8_t *blimit,
-                                  const uint8_t *limit, const uint8_t *thresh) {
-  aom_lpf_vertical_8_dual_neon(s, pitch, blimit, limit, thresh, blimit, limit,
-                               thresh);
-  aom_lpf_vertical_8_dual_neon(s + 2 * MI_SIZE * pitch, pitch, blimit, limit,
-                               thresh, blimit, limit, thresh);
-}
 
 void aom_lpf_vertical_6_neon(uint8_t *src, int stride, const uint8_t *blimit,
                              const uint8_t *limit, const uint8_t *thresh) {
@@ -814,21 +785,7 @@ void aom_lpf_vertical_6_neon(uint8_t *src, int stride, const uint8_t *blimit,
   store_u8_8x4(src - 4, stride, pxq0, p2q1, p1q2, p0qy);
 }
 
-void aom_lpf_vertical_6_dual_neon(uint8_t *s, int pitch, const uint8_t *blimit0,
-                                  const uint8_t *limit0, const uint8_t *thresh0,
-                                  const uint8_t *blimit1, const uint8_t *limit1,
-                                  const uint8_t *thresh1) {
-  aom_lpf_vertical_6_neon(s, pitch, blimit0, limit0, thresh0);
-  aom_lpf_vertical_6_neon(s + 4 * pitch, pitch, blimit1, limit1, thresh1);
-}
 
-void aom_lpf_vertical_6_quad_neon(uint8_t *s, int pitch, const uint8_t *blimit,
-                                  const uint8_t *limit, const uint8_t *thresh) {
-  aom_lpf_vertical_6_dual_neon(s, pitch, blimit, limit, thresh, blimit, limit,
-                               thresh);
-  aom_lpf_vertical_6_dual_neon(s + 2 * MI_SIZE * pitch, pitch, blimit, limit,
-                               thresh, blimit, limit, thresh);
-}
 
 void aom_lpf_vertical_4_neon(uint8_t *src, int stride, const uint8_t *blimit,
                              const uint8_t *limit, const uint8_t *thresh) {
@@ -869,21 +826,7 @@ void aom_lpf_vertical_4_neon(uint8_t *src, int stride, const uint8_t *blimit,
   store_unaligned_u8_4x1((src - 2) + 3 * stride, q0q1, 1);
 }
 
-void aom_lpf_vertical_4_dual_neon(uint8_t *s, int pitch, const uint8_t *blimit0,
-                                  const uint8_t *limit0, const uint8_t *thresh0,
-                                  const uint8_t *blimit1, const uint8_t *limit1,
-                                  const uint8_t *thresh1) {
-  aom_lpf_vertical_4_neon(s, pitch, blimit0, limit0, thresh0);
-  aom_lpf_vertical_4_neon(s + 4 * pitch, pitch, blimit1, limit1, thresh1);
-}
 
-void aom_lpf_vertical_4_quad_neon(uint8_t *s, int pitch, const uint8_t *blimit,
-                                  const uint8_t *limit, const uint8_t *thresh) {
-  aom_lpf_vertical_4_dual_neon(s, pitch, blimit, limit, thresh, blimit, limit,
-                               thresh);
-  aom_lpf_vertical_4_dual_neon(s + 2 * MI_SIZE * pitch, pitch, blimit, limit,
-                               thresh, blimit, limit, thresh);
-}
 
 void aom_lpf_horizontal_14_neon(uint8_t *src, int stride, const uint8_t *blimit,
                                 const uint8_t *limit, const uint8_t *thresh) {
@@ -924,25 +867,9 @@ void aom_lpf_horizontal_14_neon(uint8_t *src, int stride, const uint8_t *blimit,
   store_u8_4x1(src + 5 * stride, p5q5, 1);
 }
 
-void aom_lpf_horizontal_14_dual_neon(
-    uint8_t *s, int pitch, const uint8_t *blimit0, const uint8_t *limit0,
-    const uint8_t *thresh0, const uint8_t *blimit1, const uint8_t *limit1,
-    const uint8_t *thresh1) {
-  aom_lpf_horizontal_14_neon(s, pitch, blimit0, limit0, thresh0);
-  aom_lpf_horizontal_14_neon(s + 4, pitch, blimit1, limit1, thresh1);
-}
 
 // TODO(any): Rewrite in NEON (similar to quad SSE2 functions) for better speed
 // up.
-void aom_lpf_horizontal_14_quad_neon(uint8_t *s, int pitch,
-                                     const uint8_t *blimit,
-                                     const uint8_t *limit,
-                                     const uint8_t *thresh) {
-  aom_lpf_horizontal_14_dual_neon(s, pitch, blimit, limit, thresh, blimit,
-                                  limit, thresh);
-  aom_lpf_horizontal_14_dual_neon(s + 2 * MI_SIZE, pitch, blimit, limit, thresh,
-                                  blimit, limit, thresh);
-}
 
 void aom_lpf_horizontal_8_neon(uint8_t *src, int stride, const uint8_t *blimit,
                                const uint8_t *limit, const uint8_t *thresh) {
@@ -973,24 +900,9 @@ void aom_lpf_horizontal_8_neon(uint8_t *src, int stride, const uint8_t *blimit,
   vst1_lane_u32((uint32_t *)(src + 3 * stride), vreinterpret_u32_u8(p3q3), 1);
 }
 
-void aom_lpf_horizontal_8_dual_neon(
-    uint8_t *s, int pitch, const uint8_t *blimit0, const uint8_t *limit0,
-    const uint8_t *thresh0, const uint8_t *blimit1, const uint8_t *limit1,
-    const uint8_t *thresh1) {
-  aom_lpf_horizontal_8_neon(s, pitch, blimit0, limit0, thresh0);
-  aom_lpf_horizontal_8_neon(s + 4, pitch, blimit1, limit1, thresh1);
-}
 
 // TODO(any): Rewrite in NEON (similar to quad SSE2 functions) for better speed
 // up.
-void aom_lpf_horizontal_8_quad_neon(uint8_t *s, int pitch,
-                                    const uint8_t *blimit, const uint8_t *limit,
-                                    const uint8_t *thresh) {
-  aom_lpf_horizontal_8_dual_neon(s, pitch, blimit, limit, thresh, blimit, limit,
-                                 thresh);
-  aom_lpf_horizontal_8_dual_neon(s + 2 * MI_SIZE, pitch, blimit, limit, thresh,
-                                 blimit, limit, thresh);
-}
 
 void aom_lpf_horizontal_6_neon(uint8_t *src, int stride, const uint8_t *blimit,
                                const uint8_t *limit, const uint8_t *thresh) {
@@ -1016,24 +928,9 @@ void aom_lpf_horizontal_6_neon(uint8_t *src, int stride, const uint8_t *blimit,
   vst1_lane_u32((uint32_t *)(src + 2 * stride), vreinterpret_u32_u8(p2q2), 1);
 }
 
-void aom_lpf_horizontal_6_dual_neon(
-    uint8_t *s, int pitch, const uint8_t *blimit0, const uint8_t *limit0,
-    const uint8_t *thresh0, const uint8_t *blimit1, const uint8_t *limit1,
-    const uint8_t *thresh1) {
-  aom_lpf_horizontal_6_neon(s, pitch, blimit0, limit0, thresh0);
-  aom_lpf_horizontal_6_neon(s + 4, pitch, blimit1, limit1, thresh1);
-}
 
 // TODO(any): Rewrite in NEON (similar to quad SSE2 functions) for better speed
 // up.
-void aom_lpf_horizontal_6_quad_neon(uint8_t *s, int pitch,
-                                    const uint8_t *blimit, const uint8_t *limit,
-                                    const uint8_t *thresh) {
-  aom_lpf_horizontal_6_dual_neon(s, pitch, blimit, limit, thresh, blimit, limit,
-                                 thresh);
-  aom_lpf_horizontal_6_dual_neon(s + 2 * MI_SIZE, pitch, blimit, limit, thresh,
-                                 blimit, limit, thresh);
-}
 
 void aom_lpf_horizontal_4_neon(uint8_t *src, int stride, const uint8_t *blimit,
                                const uint8_t *limit, const uint8_t *thresh) {
@@ -1052,21 +949,6 @@ void aom_lpf_horizontal_4_neon(uint8_t *src, int stride, const uint8_t *blimit,
   store_u8_4x1(src + 1 * stride, p1q1, 1);
 }
 
-void aom_lpf_horizontal_4_dual_neon(
-    uint8_t *s, int pitch, const uint8_t *blimit0, const uint8_t *limit0,
-    const uint8_t *thresh0, const uint8_t *blimit1, const uint8_t *limit1,
-    const uint8_t *thresh1) {
-  aom_lpf_horizontal_4_neon(s, pitch, blimit0, limit0, thresh0);
-  aom_lpf_horizontal_4_neon(s + 4, pitch, blimit1, limit1, thresh1);
-}
 
 // TODO(any): Rewrite in NEON (similar to quad SSE2 functions) for better speed
 // up.
-void aom_lpf_horizontal_4_quad_neon(uint8_t *s, int pitch,
-                                    const uint8_t *blimit, const uint8_t *limit,
-                                    const uint8_t *thresh) {
-  aom_lpf_horizontal_4_dual_neon(s, pitch, blimit, limit, thresh, blimit, limit,
-                                 thresh);
-  aom_lpf_horizontal_4_dual_neon(s + 2 * MI_SIZE, pitch, blimit, limit, thresh,
-                                 blimit, limit, thresh);
-}

@@ -379,50 +379,11 @@ void aom_get8x8var_neon(const uint8_t *src, int src_stride, const uint8_t *ref,
   variance_8xh_neon(src, src_stride, ref, ref_stride, 8, sse, sum);
 }
 
-void aom_get16x16var_neon(const uint8_t *src, int src_stride,
-                          const uint8_t *ref, int ref_stride, unsigned int *sse,
-                          int *sum) {
-  variance_16xh_neon(src, src_stride, ref, ref_stride, 16, sse, sum);
-}
 
 // TODO(yunqingwang): Perform variance of two/four 8x8 blocks similar to that of
 // AVX2. Also, implement the NEON for variance computation present in this
 // function.
-void aom_get_var_sse_sum_8x8_quad_neon(const uint8_t *src, int src_stride,
-                                       const uint8_t *ref, int ref_stride,
-                                       uint32_t *sse8x8, int *sum8x8,
-                                       unsigned int *tot_sse, int *tot_sum,
-                                       uint32_t *var8x8) {
-  // Loop over 4 8x8 blocks. Process one 8x32 block.
-  for (int k = 0; k < 4; k++) {
-    variance_8xh_neon(src + (k * 8), src_stride, ref + (k * 8), ref_stride, 8,
-                      &sse8x8[k], &sum8x8[k]);
-  }
 
-  *tot_sse += sse8x8[0] + sse8x8[1] + sse8x8[2] + sse8x8[3];
-  *tot_sum += sum8x8[0] + sum8x8[1] + sum8x8[2] + sum8x8[3];
-  for (int i = 0; i < 4; i++)
-    var8x8[i] = sse8x8[i] - (uint32_t)(((int64_t)sum8x8[i] * sum8x8[i]) >> 6);
-}
-
-void aom_get_var_sse_sum_16x16_dual_neon(const uint8_t *src, int src_stride,
-                                         const uint8_t *ref, int ref_stride,
-                                         uint32_t *sse16x16,
-                                         unsigned int *tot_sse, int *tot_sum,
-                                         uint32_t *var16x16) {
-  int sum16x16[2] = { 0 };
-  // Loop over 2 16x16 blocks. Process one 16x32 block.
-  for (int k = 0; k < 2; k++) {
-    variance_16xh_neon(src + (k * 16), src_stride, ref + (k * 16), ref_stride,
-                       16, &sse16x16[k], &sum16x16[k]);
-  }
-
-  *tot_sse += sse16x16[0] + sse16x16[1];
-  *tot_sum += sum16x16[0] + sum16x16[1];
-  for (int i = 0; i < 2; i++)
-    var16x16[i] =
-        sse16x16[i] - (uint32_t)(((int64_t)sum16x16[i] * sum16x16[i]) >> 8);
-}
 
 #if defined(__ARM_FEATURE_DOTPROD)
 
@@ -476,17 +437,6 @@ static INLINE unsigned int mse16xh_neon(const uint8_t *src, int src_stride,
   return horizontal_add_u32x4(vaddq_u32(sse_u32[0], sse_u32[1]));
 }
 
-unsigned int aom_get4x4sse_cs_neon(const uint8_t *src, int src_stride,
-                                   const uint8_t *ref, int ref_stride) {
-  uint8x16_t s = load_unaligned_u8q(src, src_stride);
-  uint8x16_t r = load_unaligned_u8q(ref, ref_stride);
-
-  uint8x16_t abs_diff = vabdq_u8(s, r);
-
-  uint32x4_t sse = vdotq_u32(vdupq_n_u32(0), abs_diff, abs_diff);
-
-  return horizontal_add_u32x4(sse);
-}
 
 #else  // !defined(__ARM_FEATURE_DOTPROD)
 
@@ -587,39 +537,6 @@ static INLINE unsigned int mse16xh_neon(const uint8_t *src, int src_stride,
   return horizontal_add_u32x4(vreinterpretq_u32_s32(sse_s32[0]));
 }
 
-unsigned int aom_get4x4sse_cs_neon(const uint8_t *src, int src_stride,
-                                   const uint8_t *ref, int ref_stride) {
-  uint8x8_t s[4], r[4];
-  int16x4_t diff[4];
-  int32x4_t sse;
-
-  s[0] = vld1_u8(src);
-  src += src_stride;
-  r[0] = vld1_u8(ref);
-  ref += ref_stride;
-  s[1] = vld1_u8(src);
-  src += src_stride;
-  r[1] = vld1_u8(ref);
-  ref += ref_stride;
-  s[2] = vld1_u8(src);
-  src += src_stride;
-  r[2] = vld1_u8(ref);
-  ref += ref_stride;
-  s[3] = vld1_u8(src);
-  r[3] = vld1_u8(ref);
-
-  diff[0] = vget_low_s16(vreinterpretq_s16_u16(vsubl_u8(s[0], r[0])));
-  diff[1] = vget_low_s16(vreinterpretq_s16_u16(vsubl_u8(s[1], r[1])));
-  diff[2] = vget_low_s16(vreinterpretq_s16_u16(vsubl_u8(s[2], r[2])));
-  diff[3] = vget_low_s16(vreinterpretq_s16_u16(vsubl_u8(s[3], r[3])));
-
-  sse = vmull_s16(diff[0], diff[0]);
-  sse = vmlal_s16(sse, diff[1], diff[1]);
-  sse = vmlal_s16(sse, diff[2], diff[2]);
-  sse = vmlal_s16(sse, diff[3], diff[3]);
-
-  return horizontal_add_u32x4(vreinterpretq_u32_s32(sse));
-}
 
 #endif  // defined(__ARM_FEATURE_DOTPROD)
 
@@ -723,13 +640,3 @@ static AOM_INLINE uint64_t mse_8xh_16bit_neon(uint8_t *dst, int dstride,
 
 // Computes mse for a given block size. This function gets called for specific
 // block sizes, which are 8x8, 8x4, 4x8 and 4x4.
-uint64_t aom_mse_wxh_16bit_neon(uint8_t *dst, int dstride, uint16_t *src,
-                                int sstride, int w, int h) {
-  assert((w == 8 || w == 4) && (h == 8 || h == 4) &&
-         "w=8/4 and h=8/4 must satisfy");
-  switch (w) {
-    case 4: return mse_4xh_16bit_neon(dst, dstride, src, sstride, h);
-    case 8: return mse_8xh_16bit_neon(dst, dstride, src, sstride, h);
-    default: assert(0 && "unsupported width"); return -1;
-  }
-}

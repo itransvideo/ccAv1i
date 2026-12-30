@@ -30,47 +30,7 @@
 
 // This function will determine whether or not to create a warped
 // prediction.
-int av1_allow_warp(const MB_MODE_INFO *const mbmi,
-                   const WarpTypesAllowed *const warp_types,
-                   const WarpedMotionParams *const gm_params,
-                   int build_for_obmc, const struct scale_factors *const sf,
-                   WarpedMotionParams *final_warp_params) {
-  // Note: As per the spec, we must test the fixed point scales here, which are
-  // at a higher precision (1 << 14) than the xs and ys in subpel_params (that
-  // have 1 << 10 precision).
-  if (av1_is_scaled(sf)) return 0;
 
-  if (final_warp_params != NULL) *final_warp_params = default_warp_params;
-
-  if (build_for_obmc) return 0;
-
-  if (warp_types->local_warp_allowed && !mbmi->wm_params.invalid) {
-    if (final_warp_params != NULL)
-      memcpy(final_warp_params, &mbmi->wm_params, sizeof(*final_warp_params));
-    return 1;
-  } else if (warp_types->global_warp_allowed && !gm_params->invalid) {
-    if (final_warp_params != NULL)
-      memcpy(final_warp_params, gm_params, sizeof(*final_warp_params));
-    return 1;
-  }
-
-  return 0;
-}
-
-void av1_init_warp_params(InterPredParams *inter_pred_params,
-                          const WarpTypesAllowed *warp_types, int ref,
-                          const MACROBLOCKD *xd, const MB_MODE_INFO *mi) {
-  if (inter_pred_params->block_height < 8 || inter_pred_params->block_width < 8)
-    return;
-
-  if (xd->cur_frame_force_integer_mv) return;
-
-  if (av1_allow_warp(mi, warp_types, &xd->global_motion[mi->ref_frame[ref]], 0,
-                     inter_pred_params->scale_factors,
-                     &inter_pred_params->warp_params)) {
-    inter_pred_params->mode = WARP_PRED;
-  }
-}
 
 void av1_make_inter_predictor(const uint8_t *src, int src_stride, uint8_t *dst,
                               int dst_stride,
@@ -312,22 +272,6 @@ static AOM_INLINE void diffwtd_mask_d16(
   }
 }
 
-void av1_build_compound_diffwtd_mask_d16_c(
-    uint8_t *mask, DIFFWTD_MASK_TYPE mask_type, const CONV_BUF_TYPE *src0,
-    int src0_stride, const CONV_BUF_TYPE *src1, int src1_stride, int h, int w,
-    ConvolveParams *conv_params, int bd) {
-  switch (mask_type) {
-    case DIFFWTD_38:
-      diffwtd_mask_d16(mask, 0, 38, src0, src0_stride, src1, src1_stride, h, w,
-                       conv_params, bd);
-      break;
-    case DIFFWTD_38_INV:
-      diffwtd_mask_d16(mask, 1, 38, src0, src0_stride, src1, src1_stride, h, w,
-                       conv_params, bd);
-      break;
-    default: assert(0);
-  }
-}
 
 static AOM_INLINE void diffwtd_mask(uint8_t *mask, int which_inverse,
                                     int mask_base, const uint8_t *src0,
@@ -344,21 +288,6 @@ static AOM_INLINE void diffwtd_mask(uint8_t *mask, int which_inverse,
   }
 }
 
-void av1_build_compound_diffwtd_mask_c(uint8_t *mask,
-                                       DIFFWTD_MASK_TYPE mask_type,
-                                       const uint8_t *src0, int src0_stride,
-                                       const uint8_t *src1, int src1_stride,
-                                       int h, int w) {
-  switch (mask_type) {
-    case DIFFWTD_38:
-      diffwtd_mask(mask, 0, 38, src0, src0_stride, src1, src1_stride, h, w);
-      break;
-    case DIFFWTD_38_INV:
-      diffwtd_mask(mask, 1, 38, src0, src0_stride, src1, src1_stride, h, w);
-      break;
-    default: assert(0);
-  }
-}
 
 static AOM_FORCE_INLINE void diffwtd_mask_highbd(
     uint8_t *mask, int which_inverse, int mask_base, const uint16_t *src0,
@@ -423,22 +352,6 @@ static AOM_FORCE_INLINE void diffwtd_mask_highbd(
   }
 }
 
-void av1_build_compound_diffwtd_mask_highbd_c(
-    uint8_t *mask, DIFFWTD_MASK_TYPE mask_type, const uint8_t *src0,
-    int src0_stride, const uint8_t *src1, int src1_stride, int h, int w,
-    int bd) {
-  switch (mask_type) {
-    case DIFFWTD_38:
-      diffwtd_mask_highbd(mask, 0, 38, CONVERT_TO_SHORTPTR(src0), src0_stride,
-                          CONVERT_TO_SHORTPTR(src1), src1_stride, h, w, bd);
-      break;
-    case DIFFWTD_38_INV:
-      diffwtd_mask_highbd(mask, 1, 38, CONVERT_TO_SHORTPTR(src0), src0_stride,
-                          CONVERT_TO_SHORTPTR(src1), src1_stride, h, w, bd);
-      break;
-    default: assert(0);
-  }
-}
 
 static AOM_INLINE void init_wedge_master_masks(void) {
   int i, j;
@@ -585,15 +498,7 @@ static AOM_INLINE void init_smooth_interintra_masks(void) {
 }
 
 // Equation of line: f(x, y) = a[0]*(x - a[2]*w/8) + a[1]*(y - a[3]*h/8) = 0
-static void init_all_wedge_masks(void) {
-#if 0
-  init_wedge_master_masks();
-  init_wedge_masks();
-  init_smooth_interintra_masks();
-#endif
-}
 
-void av1_init_wedge_masks(void) { aom_once(init_all_wedge_masks); }
 
 static AOM_INLINE void build_masked_compound_no_round(
     uint8_t *dst, int dst_stride, const CONV_BUF_TYPE *src0, int src0_stride,
@@ -622,97 +527,7 @@ static AOM_INLINE void build_masked_compound_no_round(
 #endif
 }
 
-void av1_make_masked_inter_predictor(const uint8_t *pre, int pre_stride,
-                                     uint8_t *dst, int dst_stride,
-                                     InterPredParams *inter_pred_params,
-                                     const SubpelParams *subpel_params) {
-#if 0
-  const INTERINTER_COMPOUND_DATA *comp_data = &inter_pred_params->mask_comp;
-  BLOCK_SIZE sb_type = inter_pred_params->sb_type;
 
-  // We're going to call av1_make_inter_predictor to generate a prediction into
-  // a temporary buffer, then will blend that temporary buffer with that from
-  // the other reference.
-  DECLARE_ALIGNED(32, uint8_t, tmp_buf[2 * MAX_SB_SQUARE]);
-  uint8_t *tmp_dst =
-      inter_pred_params->use_hbd_buf ? CONVERT_TO_BYTEPTR(tmp_buf) : tmp_buf;
-
-  const int tmp_buf_stride = MAX_SB_SIZE;
-  CONV_BUF_TYPE *org_dst = inter_pred_params->conv_params.dst;
-  int org_dst_stride = inter_pred_params->conv_params.dst_stride;
-  CONV_BUF_TYPE *tmp_buf16 = (CONV_BUF_TYPE *)tmp_buf;
-  inter_pred_params->conv_params.dst = tmp_buf16;
-  inter_pred_params->conv_params.dst_stride = tmp_buf_stride;
-  assert(inter_pred_params->conv_params.do_average == 0);
-
-  // This will generate a prediction in tmp_buf for the second reference
-  av1_make_inter_predictor(pre, pre_stride, tmp_dst, MAX_SB_SIZE,
-                           inter_pred_params, subpel_params);
-
-  if (!inter_pred_params->conv_params.plane &&
-      comp_data->type == COMPOUND_DIFFWTD) {
-    av1_build_compound_diffwtd_mask_d16(
-        comp_data->seg_mask, comp_data->mask_type, org_dst, org_dst_stride,
-        tmp_buf16, tmp_buf_stride, inter_pred_params->block_height,
-        inter_pred_params->block_width, &inter_pred_params->conv_params,
-        inter_pred_params->bit_depth);
-  }
-  build_masked_compound_no_round(
-      dst, dst_stride, org_dst, org_dst_stride, tmp_buf16, tmp_buf_stride,
-      comp_data, sb_type, inter_pred_params->block_height,
-      inter_pred_params->block_width, inter_pred_params);
-#endif
-}
-
-void av1_dist_wtd_comp_weight_assign(const AV1_COMMON *cm,
-                                     const MB_MODE_INFO *mbmi, int *fwd_offset,
-                                     int *bck_offset,
-                                     int *use_dist_wtd_comp_avg,
-                                     int is_compound) {
-  assert(fwd_offset != NULL && bck_offset != NULL);
-  if (!is_compound || mbmi->compound_idx) {
-    *fwd_offset = 8;
-    *bck_offset = 8;
-    *use_dist_wtd_comp_avg = 0;
-    return;
-  }
-
-  *use_dist_wtd_comp_avg = 1;
-  const RefCntBuffer *const bck_buf = get_ref_frame_buf(cm, mbmi->ref_frame[0]);
-  const RefCntBuffer *const fwd_buf = get_ref_frame_buf(cm, mbmi->ref_frame[1]);
-  const int cur_frame_index = cm->cur_frame->order_hint;
-  int bck_frame_index = 0, fwd_frame_index = 0;
-
-  if (bck_buf != NULL) bck_frame_index = bck_buf->order_hint;
-  if (fwd_buf != NULL) fwd_frame_index = fwd_buf->order_hint;
-
-  int d0 = clamp(abs(get_relative_dist(&cm->seq_params->order_hint_info,
-                                       fwd_frame_index, cur_frame_index)),
-                 0, MAX_FRAME_DISTANCE);
-  int d1 = clamp(abs(get_relative_dist(&cm->seq_params->order_hint_info,
-                                       cur_frame_index, bck_frame_index)),
-                 0, MAX_FRAME_DISTANCE);
-
-  const int order = d0 <= d1;
-
-  if (d0 == 0 || d1 == 0) {
-    *fwd_offset = quant_dist_lookup_table[3][order];
-    *bck_offset = quant_dist_lookup_table[3][1 - order];
-    return;
-  }
-
-  int i;
-  for (i = 0; i < 3; ++i) {
-    int c0 = quant_dist_weight[i][order];
-    int c1 = quant_dist_weight[i][!order];
-    int d0_c0 = d0 * c0;
-    int d1_c1 = d1 * c1;
-    if ((d0 > d1 && d0_c0 < d1_c1) || (d0 <= d1 && d0_c0 > d1_c1)) break;
-  }
-
-  *fwd_offset = quant_dist_lookup_table[i][order];
-  *bck_offset = quant_dist_lookup_table[i][1 - order];
-}
 
 void av1_setup_dst_planes(struct macroblockd_plane *planes, BLOCK_SIZE bsize,
                           const YV12_BUFFER_CONFIG *src, int mi_row, int mi_col,
@@ -835,12 +650,6 @@ int av1_skip_u4x4_pred_in_obmc(BLOCK_SIZE bsize,
   }
 }
 
-void av1_modify_neighbor_predictor_for_obmc(MB_MODE_INFO *mbmi) {
-  mbmi->ref_frame[1] = NONE_FRAME;
-  mbmi->interinter_comp.type = COMPOUND_AVERAGE;
-
-  return;
-}
 
 struct obmc_inter_pred_ctxt {
   uint8_t **adjacent;
@@ -952,107 +761,8 @@ void av1_build_obmc_inter_prediction(const AV1_COMMON *cm, MACROBLOCKD *xd,
 #endif
 }
 
-void av1_setup_obmc_dst_bufs(MACROBLOCKD *xd, uint8_t **dst_buf1,
-                             uint8_t **dst_buf2) {
-  if (is_cur_buf_hbd(xd)) {
-    int len = sizeof(uint16_t);
-    dst_buf1[0] = CONVERT_TO_BYTEPTR(xd->tmp_obmc_bufs[0]);
-    dst_buf1[1] =
-        CONVERT_TO_BYTEPTR(xd->tmp_obmc_bufs[0] + MAX_SB_SQUARE * len);
-    dst_buf1[2] =
-        CONVERT_TO_BYTEPTR(xd->tmp_obmc_bufs[0] + MAX_SB_SQUARE * 2 * len);
-    dst_buf2[0] = CONVERT_TO_BYTEPTR(xd->tmp_obmc_bufs[1]);
-    dst_buf2[1] =
-        CONVERT_TO_BYTEPTR(xd->tmp_obmc_bufs[1] + MAX_SB_SQUARE * len);
-    dst_buf2[2] =
-        CONVERT_TO_BYTEPTR(xd->tmp_obmc_bufs[1] + MAX_SB_SQUARE * 2 * len);
-  } else {
-    dst_buf1[0] = xd->tmp_obmc_bufs[0];
-    dst_buf1[1] = xd->tmp_obmc_bufs[0] + MAX_SB_SQUARE;
-    dst_buf1[2] = xd->tmp_obmc_bufs[0] + MAX_SB_SQUARE * 2;
-    dst_buf2[0] = xd->tmp_obmc_bufs[1];
-    dst_buf2[1] = xd->tmp_obmc_bufs[1] + MAX_SB_SQUARE;
-    dst_buf2[2] = xd->tmp_obmc_bufs[1] + MAX_SB_SQUARE * 2;
-  }
-}
 
-void av1_setup_build_prediction_by_above_pred(
-    MACROBLOCKD *xd, int rel_mi_col, uint8_t above_mi_width,
-    MB_MODE_INFO *above_mbmi, struct build_prediction_ctxt *ctxt,
-    const int num_planes) {
-  const BLOCK_SIZE a_bsize = AOMMAX(BLOCK_8X8, above_mbmi->bsize);
-  const int above_mi_col = xd->mi_col + rel_mi_col;
 
-  av1_modify_neighbor_predictor_for_obmc(above_mbmi);
-
-  for (int j = 0; j < num_planes; ++j) {
-    struct macroblockd_plane *const pd = &xd->plane[j];
-    setup_pred_plane(&pd->dst, a_bsize, ctxt->tmp_buf[j], ctxt->tmp_width[j],
-                     ctxt->tmp_height[j], ctxt->tmp_stride[j], 0, rel_mi_col,
-                     NULL, pd->subsampling_x, pd->subsampling_y);
-  }
-
-  const int num_refs = 1 + has_second_ref(above_mbmi);
-
-  for (int ref = 0; ref < num_refs; ++ref) {
-    const MV_REFERENCE_FRAME frame = above_mbmi->ref_frame[ref];
-
-    const RefCntBuffer *const ref_buf = get_ref_frame_buf(ctxt->cm, frame);
-    const struct scale_factors *const sf =
-        get_ref_scale_factors_const(ctxt->cm, frame);
-    xd->block_ref_scale_factors[ref] = sf;
-    if ((!av1_is_valid_scale(sf)))
-      aom_internal_error(xd->error_info, AOM_CODEC_UNSUP_BITSTREAM,
-                         "Reference frame has invalid dimensions");
-    av1_setup_pre_planes(xd, ref, &ref_buf->buf, xd->mi_row, above_mi_col, sf,
-                         num_planes);
-  }
-
-  xd->mb_to_left_edge = 8 * MI_SIZE * (-above_mi_col);
-  xd->mb_to_right_edge =
-      ctxt->mb_to_far_edge +
-      (xd->width - rel_mi_col - above_mi_width) * MI_SIZE * 8;
-}
-
-void av1_setup_build_prediction_by_left_pred(MACROBLOCKD *xd, int rel_mi_row,
-                                             uint8_t left_mi_height,
-                                             MB_MODE_INFO *left_mbmi,
-                                             struct build_prediction_ctxt *ctxt,
-                                             const int num_planes) {
-  const BLOCK_SIZE l_bsize = AOMMAX(BLOCK_8X8, left_mbmi->bsize);
-  const int left_mi_row = xd->mi_row + rel_mi_row;
-
-  av1_modify_neighbor_predictor_for_obmc(left_mbmi);
-
-  for (int j = 0; j < num_planes; ++j) {
-    struct macroblockd_plane *const pd = &xd->plane[j];
-    setup_pred_plane(&pd->dst, l_bsize, ctxt->tmp_buf[j], ctxt->tmp_width[j],
-                     ctxt->tmp_height[j], ctxt->tmp_stride[j], rel_mi_row, 0,
-                     NULL, pd->subsampling_x, pd->subsampling_y);
-  }
-
-  const int num_refs = 1 + has_second_ref(left_mbmi);
-
-  for (int ref = 0; ref < num_refs; ++ref) {
-    const MV_REFERENCE_FRAME frame = left_mbmi->ref_frame[ref];
-
-    const RefCntBuffer *const ref_buf = get_ref_frame_buf(ctxt->cm, frame);
-    const struct scale_factors *const ref_scale_factors =
-        get_ref_scale_factors_const(ctxt->cm, frame);
-
-    xd->block_ref_scale_factors[ref] = ref_scale_factors;
-    if ((!av1_is_valid_scale(ref_scale_factors)))
-      aom_internal_error(xd->error_info, AOM_CODEC_UNSUP_BITSTREAM,
-                         "Reference frame has invalid dimensions");
-    av1_setup_pre_planes(xd, ref, &ref_buf->buf, left_mi_row, xd->mi_col,
-                         ref_scale_factors, num_planes);
-  }
-
-  xd->mb_to_top_edge = GET_MV_SUBPEL(MI_SIZE * (-left_mi_row));
-  xd->mb_to_bottom_edge =
-      ctxt->mb_to_far_edge +
-      GET_MV_SUBPEL((xd->height - rel_mi_row - left_mi_height) * MI_SIZE);
-}
 
 static AOM_INLINE void combine_interintra(
     INTERINTRA_MODE mode, int8_t use_wedge_interintra, int8_t wedge_index,

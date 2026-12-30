@@ -139,16 +139,3 @@ static inline uint64_t aom_var_2d_u8_16xh_neon_dotprod(uint8_t *src,
   return sse - sum * sum / (width * height);
 }
 
-uint64_t aom_var_2d_u8_neon_dotprod(uint8_t *src, int src_stride, int width,
-                                    int height) {
-  if (width >= 16) {
-    return aom_var_2d_u8_16xh_neon_dotprod(src, src_stride, width, height);
-  }
-  if (width >= 8) {
-    return aom_var_2d_u8_8xh_neon_dotprod(src, src_stride, width, height);
-  }
-  if (width >= 4 && height % 2 == 0) {
-    return aom_var_2d_u8_4xh_neon_dotprod(src, src_stride, width, height);
-  }
-  return aom_var_2d_u8_c(src, src_stride, width, height);
-}

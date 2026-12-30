@@ -5699,17 +5699,7 @@ void av1_highbd_inv_txfm_add_4x4_neon(const tran_low_t *input, uint8_t *dest,
                               bd);
 }
 
-void av1_highbd_inv_txfm_add_4x8_neon(const tran_low_t *input, uint8_t *dest,
-                                      int stride, const TxfmParam *txfm_param) {
-  av1_inv_txfm2d_add_4x8_neon(input, CONVERT_TO_SHORTPTR(dest), stride,
-                              txfm_param->tx_type, txfm_param->bd);
-}
 
-void av1_highbd_inv_txfm_add_8x4_neon(const tran_low_t *input, uint8_t *dest,
-                                      int stride, const TxfmParam *txfm_param) {
-  av1_inv_txfm2d_add_8x4_neon(input, CONVERT_TO_SHORTPTR(dest), stride,
-                              txfm_param->tx_type, txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_8x16_neon(const tran_low_t *input, uint16_t *dest,
                                   int stride, TX_TYPE tx_type, const int bd) {
@@ -5717,39 +5707,9 @@ void av1_inv_txfm2d_add_8x16_neon(const tran_low_t *input, uint16_t *dest,
                                bd);
 }
 
-void av1_highbd_inv_txfm_add_4x16_neon(const tran_low_t *input, uint8_t *dest,
-                                       int stride,
-                                       const TxfmParam *txfm_param) {
-  int bd = txfm_param->bd;
-  const TX_TYPE tx_type = txfm_param->tx_type;
-  int eob = txfm_param->eob;
-  highbd_inv_txfm2d_add_4x16_neon(input, CONVERT_TO_SHORTPTR(dest), stride,
-                                  tx_type, eob, bd);
-}
 
-void av1_highbd_inv_txfm_add_16x4_neon(const tran_low_t *input, uint8_t *dest,
-                                       int stride,
-                                       const TxfmParam *txfm_param) {
-  int bd = txfm_param->bd;
-  const TX_TYPE tx_type = txfm_param->tx_type;
-  int eob = txfm_param->eob;
-  highbd_inv_txfm2d_add_16x4_neon(input, CONVERT_TO_SHORTPTR(dest), stride,
-                                  tx_type, eob, bd);
-}
 
-void av1_highbd_inv_txfm_add_8x16_neon(const tran_low_t *input, uint8_t *dest,
-                                       int stride,
-                                       const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_8X16, txfm_param->eob, txfm_param->bd);
-}
 
-void av1_highbd_inv_txfm_add_16x8_neon(const tran_low_t *input, uint8_t *dest,
-                                       int stride,
-                                       const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_16X8, txfm_param->eob, txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_16x8_neon(const tran_low_t *input, uint16_t *dest,
                                   int stride, TX_TYPE tx_type, const int bd) {
@@ -5757,13 +5717,6 @@ void av1_inv_txfm2d_add_16x8_neon(const tran_low_t *input, uint16_t *dest,
                                bd);
 }
 
-void av1_highbd_inv_txfm_add_16x32_neon(const tran_low_t *input, uint8_t *dest,
-                                        int stride,
-                                        const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_16X32, txfm_param->eob,
-                                      txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_16x32_neon(const tran_low_t *input, uint16_t *dest,
                                    int stride, TX_TYPE tx_type, const int bd) {
@@ -5771,13 +5724,6 @@ void av1_inv_txfm2d_add_16x32_neon(const tran_low_t *input, uint16_t *dest,
                                TX_16X32, bd);
 }
 
-void av1_highbd_inv_txfm_add_32x16_neon(const tran_low_t *input, uint8_t *dest,
-                                        int stride,
-                                        const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_32X16, txfm_param->eob,
-                                      txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_32x16_neon(const tran_low_t *input, uint16_t *dest,
                                    int stride, TX_TYPE tx_type, const int bd) {
@@ -5785,13 +5731,6 @@ void av1_inv_txfm2d_add_32x16_neon(const tran_low_t *input, uint16_t *dest,
                                TX_32X16, bd);
 }
 
-void av1_highbd_inv_txfm_add_32x32_neon(const tran_low_t *input, uint8_t *dest,
-                                        int stride,
-                                        const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_32X32, txfm_param->eob,
-                                      txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_32x32_neon(const tran_low_t *input, uint16_t *dest,
                                    int stride, TX_TYPE tx_type, const int bd) {
@@ -5799,13 +5738,6 @@ void av1_inv_txfm2d_add_32x32_neon(const tran_low_t *input, uint16_t *dest,
                                TX_32X32, bd);
 }
 
-void av1_highbd_inv_txfm_add_64x64_neon(const tran_low_t *input, uint8_t *dest,
-                                        int stride,
-                                        const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_64X64, txfm_param->eob,
-                                      txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_64x64_neon(const tran_low_t *input, uint16_t *dest,
                                    int stride, TX_TYPE tx_type, const int bd) {
@@ -5813,13 +5745,6 @@ void av1_inv_txfm2d_add_64x64_neon(const tran_low_t *input, uint16_t *dest,
                                TX_64X64, bd);
 }
 
-void av1_highbd_inv_txfm_add_32x64_neon(const tran_low_t *input, uint8_t *dest,
-                                        int stride,
-                                        const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_32X64, txfm_param->eob,
-                                      txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_32x64_neon(const tran_low_t *input, uint16_t *dest,
                                    int stride, TX_TYPE tx_type, const int bd) {
@@ -5827,13 +5752,6 @@ void av1_inv_txfm2d_add_32x64_neon(const tran_low_t *input, uint16_t *dest,
                                TX_32X64, bd);
 }
 
-void av1_highbd_inv_txfm_add_64x32_neon(const tran_low_t *input, uint8_t *dest,
-                                        int stride,
-                                        const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_64X32, txfm_param->eob,
-                                      txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_64x32_neon(const tran_low_t *input, uint16_t *dest,
                                    int stride, TX_TYPE tx_type, const int bd) {
@@ -5841,13 +5759,6 @@ void av1_inv_txfm2d_add_64x32_neon(const tran_low_t *input, uint16_t *dest,
                                TX_64X32, bd);
 }
 
-void av1_highbd_inv_txfm_add_64x16_neon(const tran_low_t *input, uint8_t *dest,
-                                        int stride,
-                                        const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_64X16, txfm_param->eob,
-                                      txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_64x16_neon(const tran_low_t *input, uint16_t *dest,
                                    int stride, TX_TYPE tx_type, const int bd) {
@@ -5855,13 +5766,6 @@ void av1_inv_txfm2d_add_64x16_neon(const tran_low_t *input, uint16_t *dest,
                                TX_64X16, bd);
 }
 
-void av1_highbd_inv_txfm_add_16x64_neon(const tran_low_t *input, uint8_t *dest,
-                                        int stride,
-                                        const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_16X64, txfm_param->eob,
-                                      txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_16x64_neon(const tran_low_t *input, uint16_t *dest,
                                    int stride, TX_TYPE tx_type, const int bd) {
@@ -5869,13 +5773,6 @@ void av1_inv_txfm2d_add_16x64_neon(const tran_low_t *input, uint16_t *dest,
                                TX_16X64, bd);
 }
 
-void av1_highbd_inv_txfm_add_16x16_neon(const tran_low_t *input, uint8_t *dest,
-                                        int stride,
-                                        const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_16X16, txfm_param->eob,
-                                      txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_16x16_neon(const tran_low_t *input, uint16_t *dest,
                                    int stride, TX_TYPE tx_type, const int bd) {
@@ -5883,12 +5780,6 @@ void av1_inv_txfm2d_add_16x16_neon(const tran_low_t *input, uint16_t *dest,
                                TX_16X16, bd);
 }
 
-void av1_highbd_inv_txfm_add_32x8_neon(const tran_low_t *input, uint8_t *dest,
-                                       int stride,
-                                       const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_32X8, txfm_param->eob, txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_32x8_neon(const tran_low_t *input, uint16_t *dest,
                                   int stride, TX_TYPE tx_type, const int bd) {
@@ -5896,12 +5787,6 @@ void av1_inv_txfm2d_add_32x8_neon(const tran_low_t *input, uint16_t *dest,
                                bd);
 }
 
-void av1_highbd_inv_txfm_add_8x32_neon(const tran_low_t *input, uint8_t *dest,
-                                       int stride,
-                                       const TxfmParam *txfm_param) {
-  highbd_inv_txfm2d_add_universe_neon(input, dest, stride, txfm_param->tx_type,
-                                      TX_8X32, txfm_param->eob, txfm_param->bd);
-}
 
 void av1_inv_txfm2d_add_8x32_neon(const tran_low_t *input, uint16_t *dest,
                                   int stride, TX_TYPE tx_type, const int bd) {

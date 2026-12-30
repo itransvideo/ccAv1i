@@ -20,27 +20,7 @@
 #include "av1/encoder/tokenize.h"
 #include "aom_dsp/aom_dsp_common.h"
 
-CYCLIC_REFRESH *av1_cyclic_refresh_alloc(int mi_rows, int mi_cols) {
-  CYCLIC_REFRESH *const cr = aom_calloc(1, sizeof(*cr));
-  if (cr == NULL) return NULL;
 
-  cr->map = aom_calloc(mi_rows * mi_cols, sizeof(*cr->map));
-  cr->counter_encode_maxq_scene_change = 0;
-  cr->percent_refresh_adjustment = 5;
-  cr->rate_ratio_qdelta_adjustment = 0.25;
-  if (cr->map == NULL) {
-    av1_cyclic_refresh_free(cr);
-    return NULL;
-  }
-  return cr;
-}
-
-void av1_cyclic_refresh_free(CYCLIC_REFRESH *cr) {
-  if (cr != NULL) {
-    aom_free(cr->map);
-    aom_free(cr);
-  }
-}
 
 // Check if this coding block, of size bsize, should be considered for refresh
 // (lower-qp coding). Decision can be based on various factors, such as
@@ -83,35 +63,6 @@ static int compute_deltaq(const AV1_COMP *cpi, int q, double rate_factor) {
   return deltaq;
 }
 
-int av1_cyclic_refresh_estimate_bits_at_q(const AV1_COMP *cpi,
-                                          double correction_factor) {
-  const AV1_COMMON *const cm = &cpi->common;
-  const int base_qindex = cm->quant_params.base_qindex;
-  const CYCLIC_REFRESH *const cr = cpi->cyclic_refresh;
-  const int mbs = cm->mi_params.MBs;
-  const int num4x4bl = mbs << 4;
-  // Weight for non-base segments: use actual number of blocks refreshed in
-  // previous/just encoded frame. Note number of blocks here is in 4x4 units.
-  double weight_segment1 = (double)cr->actual_num_seg1_blocks / num4x4bl;
-  double weight_segment2 = (double)cr->actual_num_seg2_blocks / num4x4bl;
-  if (cpi->rc.rtc_external_ratectrl) {
-    weight_segment1 = (double)(cr->percent_refresh * cm->mi_params.mi_rows *
-                               cm->mi_params.mi_cols / 100) /
-                      num4x4bl;
-    weight_segment2 = 0;
-  }
-  // Take segment weighted average for estimated bits.
-  const int estimated_bits =
-      (int)((1.0 - weight_segment1 - weight_segment2) *
-                av1_estimate_bits_at_q(cpi, base_qindex, correction_factor) +
-            weight_segment1 *
-                av1_estimate_bits_at_q(cpi, base_qindex + cr->qindex_delta[1],
-                                       correction_factor) +
-            weight_segment2 *
-                av1_estimate_bits_at_q(cpi, base_qindex + cr->qindex_delta[2],
-                                       correction_factor));
-  return estimated_bits;
-}
 
 int av1_cyclic_refresh_rc_bits_per_mb(const AV1_COMP *cpi, int i,
                                       double correction_factor) {
@@ -147,141 +98,12 @@ int av1_cyclic_refresh_rc_bits_per_mb(const AV1_COMP *cpi, int i,
   return bits_per_mb;
 }
 
-void av1_cyclic_reset_segment_skip(const AV1_COMP *cpi, MACROBLOCK *const x,
-                                   int mi_row, int mi_col, BLOCK_SIZE bsize,
-                                   RUN_TYPE dry_run) {
-  int cdf_num;
-  const AV1_COMMON *const cm = &cpi->common;
-  MACROBLOCKD *const xd = &x->e_mbd;
-  MB_MODE_INFO *const mbmi = xd->mi[0];
-  const int prev_segment_id = mbmi->segment_id;
-  CYCLIC_REFRESH *const cr = cpi->cyclic_refresh;
-  const int bw = mi_size_wide[bsize];
-  const int bh = mi_size_high[bsize];
-  const int xmis = AOMMIN(cm->mi_params.mi_cols - mi_col, bw);
-  const int ymis = AOMMIN(cm->mi_params.mi_rows - mi_row, bh);
 
-  assert(cm->seg.enabled);
-
-  if (!cr->skip_over4x4) {
-    mbmi->segment_id =
-        av1_get_spatial_seg_pred(cm, xd, &cdf_num, cr->skip_over4x4);
-    if (prev_segment_id != mbmi->segment_id) {
-      const int block_index = mi_row * cm->mi_params.mi_cols + mi_col;
-      const int mi_stride = cm->mi_params.mi_cols;
-      const uint8_t segment_id = mbmi->segment_id;
-      for (int mi_y = 0; mi_y < ymis; mi_y++) {
-        const int map_offset = block_index + mi_y * mi_stride;
-        memset(&cr->map[map_offset], 0, xmis);
-        memset(&cpi->enc_seg.map[map_offset], segment_id, xmis);
-        memset(&cm->cur_frame->seg_map[map_offset], segment_id, xmis);
-      }
-    }
-  }
-  if (!dry_run) {
-    if (cyclic_refresh_segment_id(prev_segment_id) == CR_SEGMENT_ID_BOOST1)
-      x->actual_num_seg1_blocks -= xmis * ymis;
-    else if (cyclic_refresh_segment_id(prev_segment_id) == CR_SEGMENT_ID_BOOST2)
-      x->actual_num_seg2_blocks -= xmis * ymis;
-  }
-}
-
-void av1_cyclic_refresh_update_segment(const AV1_COMP *cpi, MACROBLOCK *const x,
-                                       int mi_row, int mi_col, BLOCK_SIZE bsize,
-                                       int64_t rate, int64_t dist, int skip,
-                                       RUN_TYPE dry_run) {
-  const AV1_COMMON *const cm = &cpi->common;
-  MACROBLOCKD *const xd = &x->e_mbd;
-  MB_MODE_INFO *const mbmi = xd->mi[0];
-  CYCLIC_REFRESH *const cr = cpi->cyclic_refresh;
-  const int bw = mi_size_wide[bsize];
-  const int bh = mi_size_high[bsize];
-  const int xmis = AOMMIN(cm->mi_params.mi_cols - mi_col, bw);
-  const int ymis = AOMMIN(cm->mi_params.mi_rows - mi_row, bh);
-  const int block_index = mi_row * cm->mi_params.mi_cols + mi_col;
-  int noise_level = 0;
-  if (cpi->noise_estimate.enabled) noise_level = cpi->noise_estimate.level;
-  const int refresh_this_block =
-      candidate_refresh_aq(cr, mbmi, rate, dist, bsize, noise_level);
-  int sh = cpi->cyclic_refresh->skip_over4x4 ? 2 : 1;
-  // Default is to not update the refresh map.
-  int new_map_value = cr->map[block_index];
-
-  // If this block is labeled for refresh, check if we should reset the
-  // segment_id.
-  if (cyclic_refresh_segment_id_boosted(mbmi->segment_id)) {
-    mbmi->segment_id = refresh_this_block;
-    // Reset segment_id if will be skipped.
-    if (skip) mbmi->segment_id = CR_SEGMENT_ID_BASE;
-  }
-  const uint8_t segment_id = mbmi->segment_id;
-
-  // Update the cyclic refresh map, to be used for setting segmentation map
-  // for the next frame. If the block  will be refreshed this frame, mark it
-  // as clean. The magnitude of the -ve influences how long before we consider
-  // it for refresh again.
-  if (cyclic_refresh_segment_id_boosted(segment_id)) {
-    new_map_value = -cr->time_for_refresh;
-  } else if (refresh_this_block) {
-    // Else if it is accepted as candidate for refresh, and has not already
-    // been refreshed (marked as 1) then mark it as a candidate for cleanup
-    // for future time (marked as 0), otherwise don't update it.
-    if (cr->map[block_index] == 1) new_map_value = 0;
-  } else {
-    // Leave it marked as block that is not candidate for refresh.
-    new_map_value = 1;
-  }
-
-  // Update entries in the cyclic refresh map with new_map_value, and
-  // copy mbmi->segment_id into global segmentation map.
-  const int mi_stride = cm->mi_params.mi_cols;
-  for (int mi_y = 0; mi_y < ymis; mi_y += sh) {
-    const int map_offset = block_index + mi_y * mi_stride;
-    memset(&cr->map[map_offset], new_map_value, xmis);
-    memset(&cpi->enc_seg.map[map_offset], segment_id, xmis);
-    memset(&cm->cur_frame->seg_map[map_offset], segment_id, xmis);
-  }
-
-  // Accumulate cyclic refresh update counters.
-  if (!dry_run) {
-    if (cyclic_refresh_segment_id(segment_id) == CR_SEGMENT_ID_BOOST1)
-      x->actual_num_seg1_blocks += xmis * ymis;
-    else if (cyclic_refresh_segment_id(segment_id) == CR_SEGMENT_ID_BOOST2)
-      x->actual_num_seg2_blocks += xmis * ymis;
-  }
-}
 
 // Initializes counters used for cyclic refresh.
-void av1_init_cyclic_refresh_counters(MACROBLOCK *const x) {
-  x->actual_num_seg1_blocks = 0;
-  x->actual_num_seg2_blocks = 0;
-}
 
 // Accumulate cyclic refresh counters.
-void av1_accumulate_cyclic_refresh_counters(
-    CYCLIC_REFRESH *const cyclic_refresh, const MACROBLOCK *const x) {
-  cyclic_refresh->actual_num_seg1_blocks += x->actual_num_seg1_blocks;
-  cyclic_refresh->actual_num_seg2_blocks += x->actual_num_seg2_blocks;
-}
 
-void av1_cyclic_refresh_set_golden_update(AV1_COMP *const cpi) {
-  RATE_CONTROL *const rc = &cpi->rc;
-  PRIMARY_RATE_CONTROL *const p_rc = &cpi->ppi->p_rc;
-  CYCLIC_REFRESH *const cr = cpi->cyclic_refresh;
-  // Set minimum gf_interval for GF update to a multiple of the refresh period,
-  // with some max limit. Depending on past encoding stats, GF flag may be
-  // reset and update may not occur until next baseline_gf_interval.
-  const int gf_length_mult[2] = { 8, 4 };
-  if (cr->percent_refresh > 0)
-    p_rc->baseline_gf_interval =
-        AOMMIN(gf_length_mult[cpi->sf.rt_sf.gf_length_lvl] *
-                   (100 / cr->percent_refresh),
-               MAX_GF_INTERVAL_RT);
-  else
-    p_rc->baseline_gf_interval = FIXED_GF_INTERVAL_RT;
-  if (rc->avg_frame_low_motion && rc->avg_frame_low_motion < 40)
-    p_rc->baseline_gf_interval = 16;
-}
 
 // Update the segmentation map, and related quantities: cyclic refresh map,
 // refresh sb_index, and target number of blocks to be refreshed.
@@ -533,132 +355,6 @@ void av1_cyclic_refresh_update_parameters(AV1_COMP *const cpi) {
 }
 
 // Setup cyclic background refresh: set delta q and segmentation map.
-void av1_cyclic_refresh_setup(AV1_COMP *const cpi) {
-#if 0
-  AV1_COMMON *const cm = &cpi->common;
-  const RATE_CONTROL *const rc = &cpi->rc;
-  CYCLIC_REFRESH *const cr = cpi->cyclic_refresh;
-  struct segmentation *const seg = &cm->seg;
-  const int scene_change_detected = is_scene_change_detected(cpi);
-  const GF_GROUP *const gf_group = &cpi->ppi->gf_group;
-  const int boost_index = AOMMIN(15, (cpi->ppi->p_rc.gfu_boost / 100));
-  const int layer_depth = AOMMIN(gf_group->layer_depth[cpi->gf_frame_index], 6);
-  const FRAME_TYPE frame_type = cm->current_frame.frame_type;
 
-  // Set resolution_change flag: for svc only set it when the
-  // number of spatial layers has not changed.
-  const int resolution_change =
-      cm->prev_frame &&
-      (cm->width != cm->prev_frame->width ||
-       cm->height != cm->prev_frame->height) &&
-      cpi->svc.prev_number_spatial_layers == cpi->svc.number_spatial_layers;
 
-  if (resolution_change) av1_cyclic_refresh_reset_resize(cpi);
-  if (!cr->apply_cyclic_refresh) {
-    // Set segmentation map to 0 and disable.
-    unsigned char *const seg_map = cpi->enc_seg.map;
-    memset(seg_map, 0, cm->mi_params.mi_rows * cm->mi_params.mi_cols);
-    av1_disable_segmentation(&cm->seg);
-    if (frame_is_intra_only(cm) || scene_change_detected ||
-        cpi->ppi->rtc_ref.bias_recovery_frame) {
-      cr->sb_index = 0;
-      cr->last_sb_index = 0;
-      cr->counter_encode_maxq_scene_change = 0;
-    }
-    return;
-  } else {
-    cr->counter_encode_maxq_scene_change++;
-    const double q = av1_convert_qindex_to_q(cm->quant_params.base_qindex,
-                                             cm->seq_params->bit_depth);
-    // Set rate threshold to some multiple (set to 2 for now) of the target
-    // rate (target is given by sb64_target_rate and scaled by 256).
-    cr->thresh_rate_sb = ((int64_t)(rc->sb64_target_rate) << 8) << 2;
-    // Distortion threshold, quadratic in Q, scale factor to be adjusted.
-    // q will not exceed 457, so (q * q) is within 32bit; see:
-    // av1_convert_qindex_to_q(), av1_ac_quant(), ac_qlookup*[].
-    cr->thresh_dist_sb = ((int64_t)(q * q)) << 2;
-    // For low-resoln or lower speeds, the rate/dist thresholds need to be
-    // tuned/updated.
-    if (cpi->oxcf.speed <= 7 || (cm->width * cm->height < 640 * 360)) {
-      cr->thresh_dist_sb = 0;
-      cr->thresh_rate_sb = INT64_MAX;
-    }
-    // Set up segmentation.
-    // Clear down the segment map.
-    av1_enable_segmentation(&cm->seg);
-    av1_clearall_segfeatures(seg);
 
-    // Note: setting temporal_update has no effect, as the seg-map coding method
-    // (temporal or spatial) is determined in
-    // av1_choose_segmap_coding_method(),
-    // based on the coding cost of each method. For error_resilient mode on the
-    // last_frame_seg_map is set to 0, so if temporal coding is used, it is
-    // relative to 0 previous map.
-    // seg->temporal_update = 0;
-
-    // Segment BASE "Q" feature is disabled so it defaults to the baseline Q.
-    av1_disable_segfeature(seg, CR_SEGMENT_ID_BASE, SEG_LVL_ALT_Q);
-    // Use segment BOOST1 for in-frame Q adjustment.
-    av1_enable_segfeature(seg, CR_SEGMENT_ID_BOOST1, SEG_LVL_ALT_Q);
-    // Use segment BOOST2 for more aggressive in-frame Q adjustment.
-    av1_enable_segfeature(seg, CR_SEGMENT_ID_BOOST2, SEG_LVL_ALT_Q);
-
-    // Set the q delta for segment BOOST1.
-    const CommonQuantParams *const quant_params = &cm->quant_params;
-    int qindex_delta =
-        compute_deltaq(cpi, quant_params->base_qindex, cr->rate_ratio_qdelta);
-    cr->qindex_delta[1] = qindex_delta;
-
-    // Compute rd-mult for segment BOOST1.
-    const int qindex2 = clamp(
-        quant_params->base_qindex + quant_params->y_dc_delta_q + qindex_delta,
-        0, MAXQ);
-    cr->rdmult = av1_compute_rd_mult(
-        qindex2, cm->seq_params->bit_depth,
-        cpi->ppi->gf_group.update_type[cpi->gf_frame_index], layer_depth,
-        boost_index, frame_type, cpi->oxcf.q_cfg.use_fixed_qp_offsets,
-        is_stat_consumption_stage(cpi));
-
-    av1_set_segdata(seg, CR_SEGMENT_ID_BOOST1, SEG_LVL_ALT_Q, qindex_delta);
-
-    // Set a more aggressive (higher) q delta for segment BOOST2.
-    qindex_delta = compute_deltaq(
-        cpi, quant_params->base_qindex,
-        AOMMIN(CR_MAX_RATE_TARGET_RATIO,
-               0.1 * cr->rate_boost_fac * cr->rate_ratio_qdelta));
-    cr->qindex_delta[2] = qindex_delta;
-    av1_set_segdata(seg, CR_SEGMENT_ID_BOOST2, SEG_LVL_ALT_Q, qindex_delta);
-
-    // Update the segmentation and refresh map.
-    cyclic_refresh_update_map(cpi);
-  }
-#endif
-}
-
-int av1_cyclic_refresh_get_rdmult(const CYCLIC_REFRESH *cr) {
-  return cr->rdmult;
-}
-
-void av1_cyclic_refresh_reset_resize(AV1_COMP *const cpi) {
-  const AV1_COMMON *const cm = &cpi->common;
-  CYCLIC_REFRESH *const cr = cpi->cyclic_refresh;
-  memset(cr->map, 0, cm->mi_params.mi_rows * cm->mi_params.mi_cols);
-  cr->sb_index = 0;
-  cr->last_sb_index = 0;
-  cpi->refresh_frame.golden_frame = true;
-  cr->apply_cyclic_refresh = 0;
-  cr->counter_encode_maxq_scene_change = 0;
-  cr->percent_refresh_adjustment = 5;
-  cr->rate_ratio_qdelta_adjustment = 0.25;
-}
-
-int av1_cyclic_refresh_disable_lf_cdef(AV1_COMP *const cpi) {
-  CYCLIC_REFRESH *const cr = cpi->cyclic_refresh;
-  // TODO(marpan): Tune these conditons, add QP dependence.
-  if (cpi->sf.rt_sf.skip_lf_screen > 1 && !cpi->rc.high_source_sad) return 1;
-  if (cpi->rc.frames_since_key > 30 && cr->percent_refresh > 0 &&
-      cr->counter_encode_maxq_scene_change > 300 / cr->percent_refresh &&
-      cpi->rc.frame_source_sad < 1000)
-    return 1;
-  return 0;
-}

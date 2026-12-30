@@ -76,30 +76,3 @@ int aom_uleb_encode(uint64_t value, size_t available, uint8_t *coded_value,
   return 0;
 }
 
-int aom_uleb_encode_fixed_size(uint64_t value, size_t available,
-                               size_t pad_to_size, uint8_t *coded_value,
-                               size_t *coded_size) {
-  if (value > kMaximumLeb128Value || !coded_value || !coded_size ||
-      available < pad_to_size || pad_to_size > kMaximumLeb128Size) {
-    return -1;
-  }
-  const uint64_t limit = 1ULL << (7 * pad_to_size);
-  if (value >= limit) {
-    // Can't encode 'value' within 'pad_to_size' bytes
-    return -1;
-  }
-
-  for (size_t i = 0; i < pad_to_size; ++i) {
-    uint8_t byte = value & 0x7f;
-    value >>= 7;
-
-    if (i < pad_to_size - 1) byte |= 0x80;  // Signal that more bytes follow.
-
-    *(coded_value + i) = byte;
-  }
-
-  assert(value == 0);
-
-  *coded_size = pad_to_size;
-  return 0;
-}

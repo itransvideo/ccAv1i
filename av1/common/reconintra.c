@@ -516,113 +516,10 @@ void init_intra_predictors_internal(void) {
 }
 
 // Directional prediction, zone 1: 0 < angle < 90
-void av1_dr_prediction_z1_c(uint8_t *dst, ptrdiff_t stride, int bw, int bh,
-                            const uint8_t *above, const uint8_t *left,
-                            int upsample_above, int dx, int dy) {
-  int r, c, x, base, shift, val;
-
-  (void)left;
-  (void)dy;
-  assert(dy == 1);
-  assert(dx > 0);
-
-  const int max_base_x = ((bw + bh) - 1) << upsample_above;
-  const int frac_bits = 6 - upsample_above;
-  const int base_inc = 1 << upsample_above;
-  x = dx;
-  for (r = 0; r < bh; ++r, dst += stride, x += dx) {
-    base = x >> frac_bits;
-    shift = ((x << upsample_above) & 0x3F) >> 1;
-
-    if (base >= max_base_x) {
-      for (int i = r; i < bh; ++i) {
-        memset(dst, above[max_base_x], bw * sizeof(dst[0]));
-        dst += stride;
-      }
-      return;
-    }
-
-    for (c = 0; c < bw; ++c, base += base_inc) {
-      if (base < max_base_x) {
-        val = above[base] * (32 - shift) + above[base + 1] * shift;
-        dst[c] = ROUND_POWER_OF_TWO(val, 5);
-      } else {
-        dst[c] = above[max_base_x];
-      }
-    }
-  }
-}
 
 // Directional prediction, zone 2: 90 < angle < 180
-void av1_dr_prediction_z2_c(uint8_t *dst, ptrdiff_t stride, int bw, int bh,
-                            const uint8_t *above, const uint8_t *left,
-                            int upsample_above, int upsample_left, int dx,
-                            int dy) {
-  assert(dx > 0);
-  assert(dy > 0);
-
-  const int min_base_x = -(1 << upsample_above);
-  const int min_base_y = -(1 << upsample_left);
-  (void)min_base_y;
-  const int frac_bits_x = 6 - upsample_above;
-  const int frac_bits_y = 6 - upsample_left;
-
-  for (int r = 0; r < bh; ++r) {
-    for (int c = 0; c < bw; ++c) {
-      int val;
-      int y = r + 1;
-      int x = (c << 6) - y * dx;
-      const int base_x = x >> frac_bits_x;
-      if (base_x >= min_base_x) {
-        const int shift = ((x * (1 << upsample_above)) & 0x3F) >> 1;
-        val = above[base_x] * (32 - shift) + above[base_x + 1] * shift;
-        val = ROUND_POWER_OF_TWO(val, 5);
-      } else {
-        x = c + 1;
-        y = (r << 6) - x * dy;
-        const int base_y = y >> frac_bits_y;
-        assert(base_y >= min_base_y);
-        const int shift = ((y * (1 << upsample_left)) & 0x3F) >> 1;
-        val = left[base_y] * (32 - shift) + left[base_y + 1] * shift;
-        val = ROUND_POWER_OF_TWO(val, 5);
-      }
-      dst[c] = val;
-    }
-    dst += stride;
-  }
-}
 
 // Directional prediction, zone 3: 180 < angle < 270
-void av1_dr_prediction_z3_c(uint8_t *dst, ptrdiff_t stride, int bw, int bh,
-                            const uint8_t *above, const uint8_t *left,
-                            int upsample_left, int dx, int dy) {
-  int r, c, y, base, shift, val;
-
-  (void)above;
-  (void)dx;
-
-  assert(dx == 1);
-  assert(dy > 0);
-
-  const int max_base_y = (bw + bh - 1) << upsample_left;
-  const int frac_bits = 6 - upsample_left;
-  const int base_inc = 1 << upsample_left;
-  y = dy;
-  for (c = 0; c < bw; ++c, y += dy) {
-    base = y >> frac_bits;
-    shift = ((y << upsample_left) & 0x3F) >> 1;
-
-    for (r = 0; r < bh; ++r, base += base_inc) {
-      if (base < max_base_y) {
-        val = left[base] * (32 - shift) + left[base + 1] * shift;
-        dst[r * stride + c] = ROUND_POWER_OF_TWO(val, 5);
-      } else {
-        for (; r < bh; ++r) dst[r * stride + c] = left[max_base_y];
-        break;
-      }
-    }
-  }
-}
 
 static void dr_predictor(uint8_t *dst, ptrdiff_t stride, TX_SIZE tx_size,
                          const uint8_t *above, const uint8_t *left,
@@ -844,52 +741,6 @@ DECLARE_ALIGNED(16, const int8_t,
   },
 };
 
-void av1_filter_intra_predictor_c(uint8_t *dst, ptrdiff_t stride,
-                                  TX_SIZE tx_size, const uint8_t *above,
-                                  const uint8_t *left, int mode) {
-  int r, c;
-  uint8_t buffer[33][33];
-  const int bw = tx_size_wide[tx_size];
-  const int bh = tx_size_high[tx_size];
-
-  assert(bw <= 32 && bh <= 32);
-
-  for (r = 0; r < bh; ++r) buffer[r + 1][0] = left[r];
-  memcpy(buffer[0], &above[-1], (bw + 1) * sizeof(uint8_t));
-
-  for (r = 1; r < bh + 1; r += 2)
-    for (c = 1; c < bw + 1; c += 4) {
-      const uint8_t p0 = buffer[r - 1][c - 1];
-      const uint8_t p1 = buffer[r - 1][c];
-      const uint8_t p2 = buffer[r - 1][c + 1];
-      const uint8_t p3 = buffer[r - 1][c + 2];
-      const uint8_t p4 = buffer[r - 1][c + 3];
-      const uint8_t p5 = buffer[r][c - 1];
-      const uint8_t p6 = buffer[r + 1][c - 1];
-      for (int k = 0; k < 8; ++k) {
-        int r_offset = k >> 2;
-        int c_offset = k & 0x03;
-        int pr = av1_filter_intra_taps[mode][k][0] * p0 +
-                 av1_filter_intra_taps[mode][k][1] * p1 +
-                 av1_filter_intra_taps[mode][k][2] * p2 +
-                 av1_filter_intra_taps[mode][k][3] * p3 +
-                 av1_filter_intra_taps[mode][k][4] * p4 +
-                 av1_filter_intra_taps[mode][k][5] * p5 +
-                 av1_filter_intra_taps[mode][k][6] * p6;
-        // Section 7.11.2.3 specifies the right-hand side of the assignment as
-        //   Clip1( Round2Signed( pr, INTRA_FILTER_SCALE_BITS ) ).
-        // Since Clip1() clips a negative value to 0, it is safe to replace
-        // Round2Signed() with Round2().
-        buffer[r + r_offset][c + c_offset] =
-            clip_pixel(ROUND_POWER_OF_TWO(pr, FILTER_INTRA_SCALE_BITS));
-      }
-    }
-
-  for (r = 0; r < bh; ++r) {
-    memcpy(dst, &buffer[r + 1][1], bw * sizeof(uint8_t));
-    dst += stride;
-  }
-}
 
 #if CONFIG_AV1_HIGHBITDEPTH
 static void highbd_filter_intra_predictor(uint16_t *dst, ptrdiff_t stride,
@@ -1048,28 +899,6 @@ static void filter_intra_edge_corner(uint8_t *p_above, uint8_t *p_left) {
   p_left[-1] = s;
 }
 
-void av1_filter_intra_edge_high_c(uint16_t *p, int sz, int strength) {
-  if (!strength) return;
-
-  const int kernel[INTRA_EDGE_FILT][INTRA_EDGE_TAPS] = { { 0, 4, 8, 4, 0 },
-                                                         { 0, 5, 6, 5, 0 },
-                                                         { 2, 4, 4, 4, 2 } };
-  const int filt = strength - 1;
-  uint16_t edge[129];
-
-  memcpy(edge, p, sz * sizeof(*p));
-  for (int i = 1; i < sz; i++) {
-    int s = 0;
-    for (int j = 0; j < INTRA_EDGE_TAPS; j++) {
-      int k = i - 2 + j;
-      k = (k < 0) ? 0 : k;
-      k = (k > sz - 1) ? sz - 1 : k;
-      s += edge[k] * kernel[filt][j];
-    }
-    s = (s + 8) >> 4;
-    p[i] = s;
-  }
-}
 
 #if CONFIG_AV1_HIGHBITDEPTH
 static void filter_intra_edge_corner_high(uint16_t *p_above, uint16_t *p_left) {
@@ -1106,29 +935,6 @@ void av1_upsample_intra_edge_c(uint8_t *p, int sz) {
   }
 }
 
-void av1_upsample_intra_edge_high_c(uint16_t *p, int sz, int bd) {
-  // interpolate half-sample positions
-  assert(sz <= MAX_UPSAMPLE_SZ);
-
-  uint16_t in[MAX_UPSAMPLE_SZ + 3];
-  // copy p[-1..(sz-1)] and extend first and last samples
-  in[0] = p[-1];
-  in[1] = p[-1];
-  for (int i = 0; i < sz; i++) {
-    in[i + 2] = p[i];
-  }
-  in[sz + 2] = p[sz - 1];
-
-  // interpolate half-sample edge positions
-  p[-2] = in[0];
-  for (int i = 0; i < sz; i++) {
-    int s = -in[i] + (9 * in[i + 1]) + (9 * in[i + 2]) - in[i + 3];
-    s = (s + 8) >> 4;
-    s = clip_pixel_highbd(s, bd);
-    p[2 * i - 1] = s;
-    p[2 * i] = in[i + 2];
-  }
-}
 #if CONFIG_AV1_HIGHBITDEPTH
 static void build_intra_predictors_high(
     const uint8_t *ref8, int ref_stride, uint8_t *dst8, int dst_stride,
@@ -1707,6 +1513,3 @@ void av1_predict_intra_block_facade(const AV1_COMMON *cm, MACROBLOCKD *xd,
       dst, dst_stride, dst, dst_stride, blk_col, blk_row, plane);
 }
 
-void av1_init_intra_predictors(void) {
-  aom_once(init_intra_predictors_internal);
-}

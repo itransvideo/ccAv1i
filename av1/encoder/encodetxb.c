@@ -23,63 +23,7 @@
 #include "av1/encoder/rdopt.h"
 #include "av1/encoder/tokenize.h"
 
-void av1_alloc_txb_buf(AV1_COMP *cpi) {
-  AV1_COMMON *cm = &cpi->common;
-  CoeffBufferPool *coeff_buf_pool = &cpi->coeff_buffer_pool;
-  const int num_sb_rows =
-      CEIL_POWER_OF_TWO(cm->mi_params.mi_rows, cm->seq_params->mib_size_log2);
-  const int num_sb_cols =
-      CEIL_POWER_OF_TWO(cm->mi_params.mi_cols, cm->seq_params->mib_size_log2);
-  const int size = num_sb_rows * num_sb_cols;
-  const int num_planes = av1_num_planes(cm);
-  const int subsampling_x = cm->seq_params->subsampling_x;
-  const int subsampling_y = cm->seq_params->subsampling_y;
-  const int luma_max_sb_square =
-      1 << num_pels_log2_lookup[cm->seq_params->sb_size];
-  const int chroma_max_sb_square =
-      luma_max_sb_square >> (subsampling_x + subsampling_y);
-  const int num_tcoeffs =
-      size * (luma_max_sb_square + (num_planes - 1) * chroma_max_sb_square);
-  const int txb_unit_size = TX_SIZE_W_MIN * TX_SIZE_H_MIN;
 
-  av1_free_txb_buf(cpi);
-  // TODO(jingning): This should be further reduced.
-  CHECK_MEM_ERROR(cm, cpi->coeff_buffer_base,
-                  aom_malloc(sizeof(*cpi->coeff_buffer_base) * size));
-  CHECK_MEM_ERROR(
-      cm, coeff_buf_pool->tcoeff,
-      aom_memalign(32, sizeof(*coeff_buf_pool->tcoeff) * num_tcoeffs));
-  CHECK_MEM_ERROR(
-      cm, coeff_buf_pool->eobs,
-      aom_malloc(sizeof(*coeff_buf_pool->eobs) * num_tcoeffs / txb_unit_size));
-  CHECK_MEM_ERROR(cm, coeff_buf_pool->entropy_ctx,
-                  aom_malloc(sizeof(*coeff_buf_pool->entropy_ctx) *
-                             num_tcoeffs / txb_unit_size));
-
-  tran_low_t *tcoeff_ptr = coeff_buf_pool->tcoeff;
-  uint16_t *eob_ptr = coeff_buf_pool->eobs;
-  uint8_t *entropy_ctx_ptr = coeff_buf_pool->entropy_ctx;
-  for (int i = 0; i < size; i++) {
-    for (int plane = 0; plane < num_planes; plane++) {
-      const int max_sb_square =
-          (plane == AOM_PLANE_Y) ? luma_max_sb_square : chroma_max_sb_square;
-      cpi->coeff_buffer_base[i].tcoeff[plane] = tcoeff_ptr;
-      cpi->coeff_buffer_base[i].eobs[plane] = eob_ptr;
-      cpi->coeff_buffer_base[i].entropy_ctx[plane] = entropy_ctx_ptr;
-      tcoeff_ptr += max_sb_square;
-      eob_ptr += max_sb_square / txb_unit_size;
-      entropy_ctx_ptr += max_sb_square / txb_unit_size;
-    }
-  }
-}
-
-void av1_free_txb_buf(AV1_COMP *cpi) {
-  CoeffBufferPool *coeff_buf_pool = &cpi->coeff_buffer_pool;
-  aom_free(cpi->coeff_buffer_base);
-  aom_free(coeff_buf_pool->tcoeff);
-  aom_free(coeff_buf_pool->eobs);
-  aom_free(coeff_buf_pool->entropy_ctx);
-}
 
 void write_golomb(aom_writer *w, int level) {
   int x = level + 1;

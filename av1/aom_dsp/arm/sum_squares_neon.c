@@ -92,22 +92,6 @@ static INLINE uint64_t aom_sum_squares_2d_i16_nxn_neon(const int16_t *src,
   return horizontal_add_u64x2(sum_squares);
 }
 
-uint64_t aom_sum_squares_2d_i16_neon(const int16_t *src, int stride, int width,
-                                     int height) {
-  // 4 elements per row only requires half an SIMD register, so this
-  // must be a special case, but also note that over 75% of all calls
-  // are with size == 4, so it is also the common case.
-  if (LIKELY(width == 4 && height == 4)) {
-    return aom_sum_squares_2d_i16_4x4_neon(src, stride);
-  } else if (LIKELY(width == 4 && (height & 3) == 0)) {
-    return aom_sum_squares_2d_i16_4xn_neon(src, stride, height);
-  } else if (LIKELY((width & 7) == 0 && (height & 3) == 0)) {
-    // Generic case
-    return aom_sum_squares_2d_i16_nxn_neon(src, stride, width, height);
-  } else {
-    return aom_sum_squares_2d_i16_c(src, stride, width, height);
-  }
-}
 
 static INLINE uint64_t aom_sum_sse_2d_i16_4x4_neon(const int16_t *src,
                                                    int stride, int *sum) {
@@ -205,21 +189,3 @@ static INLINE uint64_t aom_sum_sse_2d_i16_nxn_neon(const int16_t *src,
   return horizontal_add_u64x2(sse);
 }
 
-uint64_t aom_sum_sse_2d_i16_neon(const int16_t *src, int stride, int width,
-                                 int height, int *sum) {
-  uint64_t sse;
-
-  if (LIKELY(width == 4 && height == 4)) {
-    sse = aom_sum_sse_2d_i16_4x4_neon(src, stride, sum);
-  } else if (LIKELY(width == 4 && (height & 3) == 0)) {
-    // width = 4, height is a multiple of 4.
-    sse = aom_sum_sse_2d_i16_4xn_neon(src, stride, height, sum);
-  } else if (LIKELY((width & 7) == 0 && (height & 3) == 0)) {
-    // Generic case - width is multiple of 8, height is multiple of 4.
-    sse = aom_sum_sse_2d_i16_nxn_neon(src, stride, width, height, sum);
-  } else {
-    sse = aom_sum_sse_2d_i16_c(src, stride, width, height, sum);
-  }
-
-  return sse;
-}

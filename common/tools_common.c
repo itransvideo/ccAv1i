@@ -60,15 +60,7 @@ void fatal(const char *fmt, ...) {
   exit(EXIT_FAILURE);
 }
 
-void aom_tools_warn(const char *fmt, ...) { LOG_ERROR("Warning"); }
 
-void die_codec(aom_codec_ctx_t *ctx, const char *s) {
-  const char *detail = aom_codec_error_detail(ctx);
-
-  printf("%s: %s\n", s, aom_codec_error(ctx));
-  if (detail) printf("    %s\n", detail);
-  exit(EXIT_FAILURE);
-}
 #if 0
 int read_yuv_frame(struct AvxInputContext *input_ctx, aom_image_t *yuv_frame) {
   FILE *f = input_ctx->file;

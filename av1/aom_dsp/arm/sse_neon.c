@@ -308,19 +308,6 @@ static INLINE uint32_t sse_16xh_neon(const uint8_t *src, int src_stride,
   return horizontal_add_u32x4(vaddq_u32(sse[0], sse[1]));
 }
 
-int64_t aom_sse_neon(const uint8_t *src, int src_stride, const uint8_t *ref,
-                     int ref_stride, int width, int height) {
-  switch (width) {
-    case 4: return sse_4xh_neon(src, src_stride, ref, ref_stride, height);
-    case 8: return sse_8xh_neon(src, src_stride, ref, ref_stride, height);
-    case 16: return sse_16xh_neon(src, src_stride, ref, ref_stride, height);
-    case 32: return sse_32xh_neon(src, src_stride, ref, ref_stride, height);
-    case 64: return sse_64xh_neon(src, src_stride, ref, ref_stride, height);
-    case 128: return sse_128xh_neon(src, src_stride, ref, ref_stride, height);
-    default:
-      return sse_wxh_neon(src, src_stride, ref, ref_stride, width, height);
-  }
-}
 
 #if CONFIG_AV1_HIGHBITDEPTH
 static INLINE uint32_t highbd_sse_W8x1_neon(uint16x8_t q2, uint16x8_t q3) {

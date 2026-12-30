@@ -159,31 +159,6 @@ const int8_t *av1_inv_txfm_shift_ls[TX_SIZES_ALL] = {
 
 static const int8_t iadst4_range[7] = { 0, 1, 0, 0, 0, 0, 0 };
 
-void av1_get_inv_txfm_cfg(TX_TYPE tx_type, TX_SIZE tx_size,
-                          TXFM_2D_FLIP_CFG *cfg) {
-  assert(cfg != NULL);
-  cfg->tx_size = tx_size;
-  av1_zero(cfg->stage_range_col);
-  av1_zero(cfg->stage_range_row);
-  set_flip_cfg(tx_type, cfg);
-  const TX_TYPE_1D tx_type_1d_col = vtx_tab[tx_type];
-  const TX_TYPE_1D tx_type_1d_row = htx_tab[tx_type];
-  cfg->shift = av1_inv_txfm_shift_ls[tx_size];
-  const int txw_idx = get_txw_idx(tx_size);
-  const int txh_idx = get_txh_idx(tx_size);
-  cfg->cos_bit_col = INV_COS_BIT;
-  cfg->cos_bit_row = INV_COS_BIT;
-  cfg->txfm_type_col = av1_txfm_type_ls[txh_idx][tx_type_1d_col];
-  if (cfg->txfm_type_col == TXFM_TYPE_ADST4) {
-    memcpy(cfg->stage_range_col, iadst4_range, sizeof(iadst4_range));
-  }
-  cfg->txfm_type_row = av1_txfm_type_ls[txw_idx][tx_type_1d_row];
-  if (cfg->txfm_type_row == TXFM_TYPE_ADST4) {
-    memcpy(cfg->stage_range_row, iadst4_range, sizeof(iadst4_range));
-  }
-  cfg->stage_num_col = av1_txfm_stage_num_list[cfg->txfm_type_col];
-  cfg->stage_num_row = av1_txfm_stage_num_list[cfg->txfm_type_row];
-}
 
 void av1_gen_inv_stage_range(int8_t *stage_range_col, int8_t *stage_range_row,
                              const TXFM_2D_FLIP_CFG *cfg, TX_SIZE tx_size,
@@ -315,170 +290,22 @@ static INLINE void inv_txfm2d_add_c(const int32_t *input, uint16_t *output,
   }
 }
 
-static INLINE void inv_txfm2d_add_facade(const int32_t *input, uint16_t *output,
-                                         int stride, int32_t *txfm_buf,
-                                         TX_TYPE tx_type, TX_SIZE tx_size,
-                                         int bd) {
-  TXFM_2D_FLIP_CFG cfg;
-  av1_get_inv_txfm_cfg(tx_type, tx_size, &cfg);
-  // Forward shift sum uses larger square size, to be consistent with what
-  // av1_gen_inv_stage_range() does for inverse shifts.
-  inv_txfm2d_add_c(input, output, stride, &cfg, txfm_buf, tx_size, bd);
-}
 
-void av1_inv_txfm2d_add_4x8_c(const int32_t *input, uint16_t *output,
-                              int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[4 * 8 + 8 + 8]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_4X8, bd);
-}
 
-void av1_inv_txfm2d_add_8x4_c(const int32_t *input, uint16_t *output,
-                              int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[8 * 4 + 8 + 8]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_8X4, bd);
-}
 
-void av1_inv_txfm2d_add_8x16_c(const int32_t *input, uint16_t *output,
-                               int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[8 * 16 + 16 + 16]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_8X16, bd);
-}
 
-void av1_inv_txfm2d_add_16x8_c(const int32_t *input, uint16_t *output,
-                               int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[16 * 8 + 16 + 16]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_16X8, bd);
-}
 
-void av1_inv_txfm2d_add_16x32_c(const int32_t *input, uint16_t *output,
-                                int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[16 * 32 + 32 + 32]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_16X32, bd);
-}
 
-void av1_inv_txfm2d_add_32x16_c(const int32_t *input, uint16_t *output,
-                                int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[32 * 16 + 32 + 32]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_32X16, bd);
-}
 
-void av1_inv_txfm2d_add_4x4_c(const int32_t *input, uint16_t *output,
-                              int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[4 * 4 + 4 + 4]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_4X4, bd);
-}
 
-void av1_inv_txfm2d_add_8x8_c(const int32_t *input, uint16_t *output,
-                              int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[8 * 8 + 8 + 8]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_8X8, bd);
-}
 
-void av1_inv_txfm2d_add_16x16_c(const int32_t *input, uint16_t *output,
-                                int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[16 * 16 + 16 + 16]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_16X16, bd);
-}
 
-void av1_inv_txfm2d_add_32x32_c(const int32_t *input, uint16_t *output,
-                                int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[32 * 32 + 32 + 32]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_32X32, bd);
-}
 
-void av1_inv_txfm2d_add_64x64_c(const int32_t *input, uint16_t *output,
-                                int stride, TX_TYPE tx_type, int bd) {
-  // TODO(urvang): Can the same array be reused, instead of using a new array?
-  // Remap 32x32 input into a modified 64x64 by:
-  // - Copying over these values in top-left 32x32 locations.
-  // - Setting the rest of the locations to 0.
-  int32_t mod_input[64 * 64];
-  for (int col = 0; col < 32; ++col) {
-    memcpy(mod_input + col * 64, input + col * 32, 32 * sizeof(*mod_input));
-    memset(mod_input + col * 64 + 32, 0, 32 * sizeof(*mod_input));
-  }
-  memset(mod_input + 32 * 64, 0, 32 * 64 * sizeof(*mod_input));
-  DECLARE_ALIGNED(32, int, txfm_buf[64 * 64 + 64 + 64]);
-  inv_txfm2d_add_facade(mod_input, output, stride, txfm_buf, tx_type, TX_64X64,
-                        bd);
-}
 
-void av1_inv_txfm2d_add_64x32_c(const int32_t *input, uint16_t *output,
-                                int stride, TX_TYPE tx_type, int bd) {
-  // Remap 32x32 input into a modified 64x32 by:
-  // - Copying over these values in top-left 32x32 locations.
-  // - Setting the rest of the locations to 0.
-  int32_t mod_input[32 * 64];
-  memcpy(mod_input, input, 32 * 32 * sizeof(*mod_input));
-  memset(mod_input + 32 * 32, 0, 32 * 32 * sizeof(*mod_input));
-  DECLARE_ALIGNED(32, int, txfm_buf[64 * 32 + 64 + 64]);
-  inv_txfm2d_add_facade(mod_input, output, stride, txfm_buf, tx_type, TX_64X32,
-                        bd);
-}
 
-void av1_inv_txfm2d_add_32x64_c(const int32_t *input, uint16_t *output,
-                                int stride, TX_TYPE tx_type, int bd) {
-  // Remap 32x32 input into a modified 32x64 input by:
-  // - Copying over these values in top-left 32x32 locations.
-  // - Setting the rest of the locations to 0.
-  int32_t mod_input[64 * 32];
-  for (int col = 0; col < 32; ++col) {
-    memcpy(mod_input + col * 64, input + col * 32, 32 * sizeof(*mod_input));
-    memset(mod_input + col * 64 + 32, 0, 32 * sizeof(*mod_input));
-  }
-  DECLARE_ALIGNED(32, int, txfm_buf[64 * 32 + 64 + 64]);
-  inv_txfm2d_add_facade(mod_input, output, stride, txfm_buf, tx_type, TX_32X64,
-                        bd);
-}
 
-void av1_inv_txfm2d_add_16x64_c(const int32_t *input, uint16_t *output,
-                                int stride, TX_TYPE tx_type, int bd) {
-  // Remap 16x32 input into a modified 16x64 input by:
-  // - Copying over these values in top-left 16x32 locations.
-  // - Setting the rest of the locations to 0.
-  int32_t mod_input[64 * 16];
-  for (int col = 0; col < 16; ++col) {
-    memcpy(mod_input + col * 64, input + col * 32, 32 * sizeof(*mod_input));
-    memset(mod_input + col * 64 + 32, 0, 32 * sizeof(*mod_input));
-  }
-  DECLARE_ALIGNED(32, int, txfm_buf[16 * 64 + 64 + 64]);
-  inv_txfm2d_add_facade(mod_input, output, stride, txfm_buf, tx_type, TX_16X64,
-                        bd);
-}
 
-void av1_inv_txfm2d_add_64x16_c(const int32_t *input, uint16_t *output,
-                                int stride, TX_TYPE tx_type, int bd) {
-  // Remap 32x16 input into a modified 64x16 by:
-  // - Copying over these values in top-left 32x16 locations.
-  // - Setting the rest of the locations to 0.
-  int32_t mod_input[16 * 64];
-  memcpy(mod_input, input, 16 * 32 * sizeof(*mod_input));
-  memset(mod_input + 16 * 32, 0, 16 * 32 * sizeof(*mod_input));
-  DECLARE_ALIGNED(32, int, txfm_buf[16 * 64 + 64 + 64]);
-  inv_txfm2d_add_facade(mod_input, output, stride, txfm_buf, tx_type, TX_64X16,
-                        bd);
-}
 
-void av1_inv_txfm2d_add_4x16_c(const int32_t *input, uint16_t *output,
-                               int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[4 * 16 + 16 + 16]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_4X16, bd);
-}
 
-void av1_inv_txfm2d_add_16x4_c(const int32_t *input, uint16_t *output,
-                               int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[4 * 16 + 16 + 16]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_16X4, bd);
-}
 
-void av1_inv_txfm2d_add_8x32_c(const int32_t *input, uint16_t *output,
-                               int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[8 * 32 + 32 + 32]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_8X32, bd);
-}
 
-void av1_inv_txfm2d_add_32x8_c(const int32_t *input, uint16_t *output,
-                               int stride, TX_TYPE tx_type, int bd) {
-  DECLARE_ALIGNED(32, int, txfm_buf[8 * 32 + 32 + 32]);
-  inv_txfm2d_add_facade(input, output, stride, txfm_buf, tx_type, TX_32X8, bd);
-}
