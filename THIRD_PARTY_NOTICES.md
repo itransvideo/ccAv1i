@@ -5,7 +5,7 @@ ccAv1i incorporates and derives code from **libaom** (Alliance for Open Media AV
 ## libaom
 
 - Upstream project: libaom (https://aomedia.googlesource.com/aom)
-- License: BSD 2-Clause License (full text in `LICENSE`)
+- License: BSD 2-Clause License (full text in `LICENSE`, which lists both the `kai wang` copyright for original ccAv1i code and the Alliance for Open Media copyright for libaom-derived code)
 - Patent License: Alliance for Open Media Patent License 1.0 (full text in `PATENTS`)
 
 ### Redistribution compliance rules for this repository

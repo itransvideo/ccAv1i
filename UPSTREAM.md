@@ -30,7 +30,7 @@ Provenance for these 4 `.c` files and the headers in `v315_inc/`:
 
 ## 3. Historical provenance notes
 
-Earlier Stage-0 development notes referenced external sibling directories (such as `../ref_upstream`) for pristine reference `aomenc`/`aomdec` binaries and compliance comparisons. Those external checkouts were only used to produce comparison binaries and archived development reports in `docs/reports/`; they are **not required** to build or run the self-contained regression/CBR test gates in this repository. Historical reports under `docs/` are retained as an engineering record and may mention paths or Stage-0 policies that no longer apply to the standalone repository.
+Earlier Stage-0 development notes referenced external sibling directories (such as `../ref_upstream`) for pristine reference `aomenc`/`aomdec` binaries and compliance comparisons. Those external checkouts were only used to produce comparison binaries and archived development reports in `docs/archive/reports/`; they are **not required** to build or run the self-contained regression/CBR test gates in this repository. Historical reports under `docs/archive/` are retained as an engineering record and may mention paths or Stage-0 policies that no longer apply to the standalone repository.
 
 ## 4. Redistribution checklist
 

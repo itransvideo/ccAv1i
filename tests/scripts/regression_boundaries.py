@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Boundary and CLI regression gate for ccAv1i (non-64-aligned sizes, CLI params, CBR/CQ bounds).
+"""Boundary and CLI regression gate for ccAv1i (non-64-aligned sizes, CLI params, CBR/CQ bounds, help/version).
 
 Runs in an auto-cleaned temporary directory and generates its own synthetic YUV inputs.
 Requires a built Release encoder (default <repo>/build/xcode/sym/Release/ccAv1i) plus
-aomdec and dav1d decoders (resolved from CLI flags, environment, tools.lock.json if present,
-or PATH). Passes --recon so recon byte-exactness is checked on every valid point.
+aomdec and dav1d decoders (resolved from CLI flags, environment, or PATH). Passes --recon so recon byte-exactness is checked on every valid point.
 """
 
 import argparse
@@ -207,6 +206,19 @@ def main():
         else:
             failures.append(("cli", [f"rc={r.returncode} frames={info.get('parsed_frame_count')} fps={rate}/{scale} files={files}"]))
             print(f"FAIL cli: rc={r.returncode} frames={info.get('parsed_frame_count')} fps={rate}/{scale} files={files}", flush=True)
+        # 6. --help and --version work from any cwd and create no files
+        for flag, tag, needle in (("--help", "help_cli", "--preset"), ("--version", "version_cli", "ccAv1i 1.0.0")):
+            dflag = tmp_root / tag
+            dflag.mkdir()
+            rflag = subprocess.run([str(binary), flag], cwd=str(dflag), capture_output=True, text=True, timeout=30)
+            leftover = sorted(p.name for p in dflag.iterdir())
+            ok_flag = (rflag.returncode == 0 and needle in rflag.stdout and leftover == [])
+            if ok_flag:
+                passes += 1
+                print(f"PASS {tag} (rc=0, expected text, no files created)", flush=True)
+            else:
+                failures.append((tag, [f"rc={rflag.returncode} leftover={leftover}"]))
+                print(f"FAIL {tag}: rc={rflag.returncode} leftover={leftover}", flush=True)
     finally:
         import shutil
         shutil.rmtree(tmp_root, ignore_errors=True)

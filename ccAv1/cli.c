@@ -28,6 +28,38 @@ int width;
 
 static void cc_parse_cli_options(cc_cli_config_t *global, const char ***argv);
 
+static void print_usage(FILE *out)
+{
+    fprintf(out,
+        "Usage: ccAv1i [options] <input.yuv>\n"
+        "\n"
+        "Compact forward-only AV1 encoder (8-bit yuv420p / I420 input, IVF AV1 output).\n"
+        "Long options accept --option=value (or --option value).\n"
+        "\n"
+        "Required options:\n"
+        "  -w, --width=N            Frame width (multiple of 8)\n"
+        "  -h, --height=N           Frame height (multiple of 8; note: -h is height, not help)\n"
+        "  -o, --output=FILE        Output IVF file path\n"
+        "\n"
+        "Encoding options:\n"
+        "      --preset=NAME        Preset tier: fast | default | slow (default: default)\n"
+        "      --fast=N             Legacy numeric preset alias: 0=slow, 1=fast, 2=default\n"
+        "      --cq-level=N         Constant quality level 0..63 (default: 32)\n"
+        "      --target-bitrate=KBPS Single-pass CBR target bitrate in kbps (mutually exclusive with --cq-level)\n"
+        "      --fps=RATE           Frame rate as integer or num/den, e.g. 30 or 30000/1001 (default: 30)\n"
+        "      --kf-interval=N      Keyframe interval in frames (default: 100; alias: --kf-max-dist)\n"
+        "      --limit=N            Encode at most N frames (default: encode all frames in input)\n"
+        "      --recon=FILE         Also write reconstructed YUV to FILE (matches decoded output)\n"
+        "\n"
+        "Other options:\n"
+        "      --help               Print this help message and exit\n"
+        "      --version            Print version and exit\n"
+        "\n"
+        "Example:\n"
+        "  ccAv1i --width=640 --height=480 --preset=default --cq-level=32 --fps=30 input.yuv -o out.ivf\n");
+}
+
+
 static const struct arg_def cc_arg_width = ARG_DEF("w", "width", 1, "Frame width");
 static const struct arg_def cc_arg_height = ARG_DEF("h", "height", 1, "Frame height");
 static const struct arg_def cc_arg_bitrate = ARG_DEF(NULL, "target-bitrate", 1, "Bitrate (kbps)");
@@ -130,6 +162,20 @@ static void cc_parse_cli_options(cc_cli_config_t *global, const char ***argv)
 
 int main(int argc, const char * argv[]) {
     cc_cli_config_t global;
+    if (argc <= 1) {
+        fprintf(stderr, "Error: missing arguments. Run 'ccAv1i --help' for usage.\n");
+        return 1;
+    }
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--help") == 0) {
+            print_usage(stdout);
+            return 0;
+        }
+        if (strcmp(argv[i], "--version") == 0) {
+            printf("ccAv1i %s\n", CCAV1I_VERSION_STRING);
+            return 0;
+        }
+    }
     cc_parse_cli_options(&global, (const char ***)&argv);
 
     int ret = 1;

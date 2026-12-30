@@ -54,6 +54,15 @@ Useful options:
 
 You can also open `ccAv1i.xcodeproj` directly in Xcode and build the `ccAv1i` scheme.
 
+A convenience `Makefile` wraps the common tasks (build outputs still go to `build/xcode/`):
+
+```bash
+make          # Release build of the ccAv1i CLI
+make lib      # build build/lib/libccav1i.a static library
+make test     # build and run boundary, CBR and public API tests
+make clean    # remove build/xcode
+```
+
 ## Usage
 
 Encode an 8-bit 4:2:0 raw YUV file (`yuv420p` / I420 layout, planar Y then U then V) to an IVF (`.ivf`) AV1 stream:
@@ -190,6 +199,22 @@ clang -O2 -I. my_app.c build/lib/libccav1i.a -Wl,-dead_strip -lm -o my_app
 
 Each `ccav1_packet.data` buffer is owned by the handle and remains valid until the next `ccav1_encode_frame()` or `ccav1_encoder_destroy()` call on that same handle. Reconstructed YUV from the most recent frame is available via `ccav1_get_recon_plane()`.
 
+### Threading model
+
+Handles own their per-instance encoder state, and sequential or interleaved use of multiple handles in one thread is verified to be bit-exact with solo encoding. Concurrent encoding calls from multiple threads on separate handles are **not** currently guaranteed to be thread-safe; serialize calls externally if using threads.
+
+### Complete runnable example
+
+`examples/encode_yuv.c` is a complete standalone program using only the public header `ccav1i.h`:
+
+```bash
+python3 tests/scripts/build_lib.py
+clang -O2 -I. examples/encode_yuv.c build/lib/libccav1i.a -Wl,-dead_strip -lm -o build/lib/encode_yuv
+./build/lib/encode_yuv input_640x480.yuv 640 480 out.ivf 32
+```
+
+Usage: `./encode_yuv <input.yuv> <width> <height> <output.ivf> [cq_level=32]`. It uses the `default` preset and writes a standard IVF container (30 fps). `test_public_api.py` compiles this example and verifies that its IVF output is byte-for-byte identical to the `ccAv1i` CLI with matching parameters.
+
 ### API, static-library and multi-instance test
 
 ```bash
@@ -222,16 +247,16 @@ These figures are internal measurements on a specific Apple Silicon machine and 
 
 Install `aomdec` (libaom), `dav1d` and `ffmpeg` so they are on `PATH` (or pass explicit binary paths). Build the Release encoder first, then run:
 
-### 1. Boundary and CLI regression gate (26 checks)
+### 1. Boundary and CLI regression gate (28 checks)
 
 ```bash
 python3 tests/scripts/regression_boundaries.py
 ```
 
 - Generates deterministic synthetic YUVs in a temporary directory (auto-cleaned) — **no external video files needed**.
-- Covers standard sizes, non-64-aligned sizes (`360x232`, `640x360`, `64x72`, `192x64`, ...), single-superblock sizes, HD/FHD (`1280x720`, `1920x1080`), multi-keyframe interval, `CQ=0`, positive CBR, invalid-parameter rejection, and CLI ergonomics (input position, default encode-all frames, IVF fps header).
+- Covers standard sizes, non-64-aligned sizes (`360x232`, `640x360`, `64x72`, `192x64`, ...), single-superblock sizes, HD/FHD (`1280x720`, `1920x1080`), multi-keyframe interval, `CQ=0`, positive CBR, invalid-parameter rejection, and CLI ergonomics (input position, default encode-all frames, IVF fps header), and `--help` / `--version` (exit 0, expected text, no files written).
 - On every valid encode, verifies `aomdec` and `dav1d` both decode the exact expected frame count, and that `--recon` output, `aomdec` output and `dav1d` output are **byte-identical**.
-- Passes `26 passed, 0 failed` and exits `0` on success.
+- Passes `28 passed, 0 failed` and exits `0` on success.
 
 ### 2. CBR acceptance gate
 
@@ -249,7 +274,7 @@ python3 tests/bench/cbr_eval.py --workers=2
 python3 tests/scripts/test_public_api.py
 ```
 
-Checks public C API multi-instance isolation and decoder/recon byte-exactness using synthetic YUVs (needs `aomdec` and `dav1d`).
+Checks public C API multi-instance isolation, decoder/recon byte-exactness, and `examples/encode_yuv.c` IVF parity with the CLI using synthetic YUVs (needs `aomdec` and `dav1d`).
 
 ### External tool and test stream resolution
 
@@ -257,8 +282,7 @@ Decoders and `ffmpeg` are located in this order:
 
 1. Explicit CLI flags (`--aomdec`, `--dav1d`, `--ffmpeg`, and `--ref-aomenc` / `--aomenc` for compression eval)
 2. Environment variables (`CCAV1_AOMDEC` or `AOMDEC`, `CCAV1_DAV1D` or `DAV1D`, `CCAV1_FFMPEG` or `FFMPEG`, `CCAV1_AOMENC` or `REF_AOMENC` or `AOMENC`)
-3. Path recorded in `tests/bench/tools.lock.json`, **only if that file exists and is executable on the current machine**
-4. Search on `PATH` via `shutil.which`
+3. Search on `PATH` via `shutil.which`
 
 If a required tool cannot be found, the script exits non-zero with a clear message (it never fabricates a pass).
 
@@ -288,6 +312,9 @@ It caches reference suites by binary SHA256 and parameters under `build/compress
 | `common/` | libaom common utility sources (`args.c`, `ivfenc.c`, etc.) |
 | `third_party/vector/vector.h` | Single libaom third-party header still referenced via `encoder.h` type definitions (with `LICENSE` / `README.libaom`); all other unused `third_party` sources removed |
 | `av1/dotprod_kernels/` | 4 ARM NEON dotprod kernels plus `v315_inc/` self-contained headers (see `UPSTREAM.md` and `av1/dotprod_kernels/README.md`) |
+| `Makefile` | Convenience targets (`make`, `make lib`, `make test`, `make clean`) |
+| `.github/workflows/ci.yml` | GitHub Actions CI workflow (macOS arm64 build and test gates) |
+| `examples/encode_yuv.c` | Standalone example program using only the public C API |
 | `tests/scripts/build_ext.py` | Standalone Xcode Release/Debug build wrapper |
 | `ccav1i.h` | Public C API header for embedding the encoder (opaque `ccav1_encoder` handle) |
 | `tests/scripts/build_lib.py` | Builds static library `libccav1i.a` (excludes CLI `main`) |
@@ -296,7 +323,7 @@ It caches reference suites by binary SHA256 and parameters under `build/compress
 | `tests/scripts/regression_boundaries.py` | Boundary, bit-exact recon, negative-CLI regression gate |
 | `tests/bench/cbr_eval.py`, `compression_eval.py` | CBR and compression/BD evaluators |
 | `ccAv1i.xcodeproj/` | Xcode project (`ccAv1i` scheme) |
-| `docs/` | Historical development reports and audits |
+| `docs/` | Archive guide; historical development records live in `docs/archive/` |
 
 ## Coding conventions
 
@@ -311,5 +338,6 @@ Custom encoder code (`ccAv1/`, `ccAv1/cli.c`, `ccav1i.h`) follows these conventi
 ## License and upstream provenance
 
 - Licensed under the **BSD 2-Clause License** (`LICENSE`), with the **Alliance for Open Media Patent License 1.0** (`PATENTS`).
+- Original ccAv1i code is Copyright (c) 2026 **kai wang**; libaom-derived portions retain the Alliance for Open Media copyright notice. Both notices appear at the top of `LICENSE`.
 - ccAv1i incorporates and derives code from **libaom** (`https://aomedia.googlesource.com/aom`) and retains the bundled `third_party/vector/vector.h` header from libaom.
 - See `UPSTREAM.md` for exact upstream snapshot provenance and `THIRD_PARTY_NOTICES.md` for redistribution compliance notes (including binary distributions reproducing `LICENSE` and accompanying `PATENTS`).

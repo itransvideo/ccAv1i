@@ -1,6 +1,8 @@
 #ifndef CCAV1I_PUBLIC_H_
 #define CCAV1I_PUBLIC_H_
 
+#define CCAV1I_VERSION_STRING "1.0.0"
+
 #include <stddef.h>
 #include <stdint.h>
 

@@ -8,6 +8,7 @@ encoder object files except the CLI entry point (cli.o). Pure stdlib.
 import argparse
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -25,7 +26,7 @@ def main():
     out_lib.parent.mkdir(parents=True, exist_ok=True)
 
     if not args.no_build:
-        build_cmd = ["arch", "-arm64", "/usr/bin/python3", str(repo / "tests/scripts/build_ext.py"), "--config", "Release"]
+        build_cmd = [sys.executable, str(repo / "tests/scripts/build_ext.py"), "--config", "Release"]
         if args.build_dir is not None:
             build_cmd += ["--build-dir", str(bdir)]
         r = subprocess.run(build_cmd, capture_output=True, text=True, timeout=600)

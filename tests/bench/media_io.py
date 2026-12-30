@@ -1,4 +1,4 @@
-"""Strict media measurement helpers for bench.py (stdlib only)."""
+"""Strict media measurement helpers for benchmark and verification scripts (stdlib only)."""
 
 import re
 import signal

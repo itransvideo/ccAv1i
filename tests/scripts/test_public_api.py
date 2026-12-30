@@ -8,11 +8,13 @@ directory, compiles a small C client linked against libccav1i.a, and checks:
 2. The API-encoded IVF stream decodes identically with aomdec and dav1d, and byte-identically
    to the reconstructed YUV written through ccav1_get_recon_plane().
 
-External decoders are resolved via tool_env (CLI flags > env > existing lock paths > PATH).
+External decoders are resolved via tool_env (CLI flags > env > PATH). Also verifies that
+examples/encode_yuv.c produces byte-identical IVF output to the CLI.
 Pure stdlib; all temporary files are cleaned up.
 """
 
 import argparse
+import struct
 import subprocess
 import sys
 import tempfile
@@ -152,7 +154,7 @@ def main():
     ap.add_argument("--dav1d", default=None)
     args = ap.parse_args()
 
-    cmd = ["/usr/bin/python3", str(SCRIPT_DIR / "build_lib.py")]
+    cmd = [sys.executable, str(SCRIPT_DIR / "build_lib.py")]
     if args.no_build:
         cmd.append("--no-build")
     rb = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
@@ -196,7 +198,36 @@ def main():
         b_rec = rec.read_bytes()
         strict3 = (b_rec == da.read_bytes() == dd.read_bytes() and len(b_rec) > 0)
         print(f"strict3 recon == aomdec == dav1d: {strict3} ({len(b_rec)} bytes)")
-        return 0 if strict3 else 1
+        if not strict3:
+            return 1
+
+        ex_bin = td / "encode_yuv"
+        ex_ivf = td / "example.ivf"
+        cli_ivf = td / "cli.ivf"
+        rc_ex = subprocess.run([
+            "clang", "-target", "arm64-apple-macos", "-O2", f"-I{REPO}",
+            str(REPO / "examples/encode_yuv.c"), str(lib), "-Wl,-dead_strip", "-lm", "-o", str(ex_bin),
+        ], capture_output=True, text=True, timeout=120)
+        if rc_ex.returncode != 0:
+            print("example compile failed:", rc_ex.stderr[-1500:])
+            return 1
+        run_ex = subprocess.run([str(ex_bin), str(ya), "128", "96", str(ex_ivf), "32"],
+                                capture_output=True, text=True, timeout=120)
+        cli_bin = REPO / "build/xcode/sym/Release/ccAv1i"
+        run_cli = subprocess.run([
+            str(cli_bin), str(ya), "--width=128", "--height=96", "--preset=default",
+            "--cq-level=32", "--fps=30", "-o", str(cli_ivf),
+        ], capture_output=True, text=True, timeout=120)
+        ex_bytes = ex_ivf.read_bytes() if ex_ivf.exists() else b""
+        cli_bytes = cli_ivf.read_bytes() if cli_ivf.exists() else b""
+        nframes = struct.unpack("<I", ex_bytes[24:28])[0] if len(ex_bytes) >= 32 else 0
+        example_ok = (run_ex.returncode == 0 and run_cli.returncode == 0
+                      and len(ex_bytes) > 32 and ex_bytes == cli_bytes and nframes == 20)
+        print(f"example_ivf_matches_cli={example_ok} (frames={nframes}, bytes={len(ex_bytes)})")
+        if not example_ok:
+            print("example stderr:", run_ex.stderr[-500:])
+            print("cli stderr:", run_cli.stderr[-500:])
+        return 0 if example_ok else 1
 
 
 if __name__ == "__main__":

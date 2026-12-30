@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compression-first incremental evaluator on CQ mode (stdlib + tools.lock.json).
+"""Compression-first incremental evaluator on CQ mode (stdlib).
 
 - Caches self-baseline (previous binary) and pristine reference aomenc results by
   binary SHA256 + parameter key in an external cache dir (outside repo).
