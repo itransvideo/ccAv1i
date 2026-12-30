@@ -31,16 +31,41 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import bd_metric  # noqa: E402
 from media_io import compare_files, format_rc, parse_ivf, yuv_frame_bytes, yuv_frame_count  # noqa: E402
 
-DEFAULT_CACHE_DIR = Path("/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/compression_cache")
-DEFAULT_SELF_BASELINE = Path("/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/self_baseline_bins/ccAv1i_legacy_stage0")
-STREAMS_DIR = Path("/Users/wangkai/Documents/work/streams")
-DEFAULT_REAL_CLIPS = [
-    {"label": "tacomanarrows_640", "path": str(STREAMS_DIR / "tacomanarrows_640_480_30.yuv"), "width": 640, "height": 480, "fps": 30},
-    {"label": "kirland_640", "path": str(STREAMS_DIR / "kirland_640_480_30.yuv"), "width": 640, "height": 480, "fps": 30},
-    {"label": "thaloundeskmtg_640", "path": str(STREAMS_DIR / "thaloundeskmtg_640_480_30.yuv"), "width": 640, "height": 480, "fps": 30},
-    {"label": "input", "path": str(STREAMS_DIR / "input.yuv"), "width": 384, "height": 256, "fps": 30},
-    {"label": "BasketballPass1", "path": str(STREAMS_DIR / "BasketballPass1.yuv"), "width": 384, "height": 256, "fps": 30},
+from tool_env import default_encoder_path, resolve_tools  # noqa: E402
+
+DEFAULT_CACHE_DIR = REPO / "build" / "compression_cache"
+DEFAULT_SELF_BASELINE = None
+STREAMS_DIR = REPO / "streams"
+
+
+_CLIP_SPECS = [
+    ("tacomanarrows_640", "tacomanarrows_640_480_30.yuv", 640, 480),
+    ("kirland_640", "kirland_640_480_30.yuv", 640, 480),
+    ("thaloundeskmtg_640", "thaloundeskmtg_640_480_30.yuv", 640, 480),
+    ("input", "input.yuv", 384, 256),
+    ("BasketballPass1", "BasketballPass1.yuv", 384, 256),
 ]
+
+
+def candidate_streams_dirs(streams_dir=None):
+    if streams_dir:
+        return [Path(streams_dir)]
+    env_dir = os.environ.get("CCAV1_STREAMS_DIR")
+    if env_dir:
+        return [Path(env_dir)]
+    return [STREAMS_DIR, REPO.parent.parent / "streams"]
+
+
+def load_real_clips(streams_dir=None):
+    dirs = candidate_streams_dirs(streams_dir)
+    out = []
+    for label, fname, w, h in _CLIP_SPECS:
+        chosen = next((str(d / fname) for d in dirs if (d / fname).is_file()), None)
+        out.append({"label": label, "path": chosen or str(dirs[0] / fname), "width": w, "height": h, "fps": 30})
+    return out
+
+
+DEFAULT_REAL_CLIPS = load_real_clips()
 
 
 def sha256_file(path: Path) -> str:
@@ -239,9 +264,14 @@ def get_or_compute_suite(role, binary, clips, frames, cqs, tools, cache_dir, wor
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--label", required=True)
-    ap.add_argument("--encoder", required=True, help="candidate binary")
-    ap.add_argument("--self-baseline", default=str(DEFAULT_SELF_BASELINE), help="pre-change binary for self delta")
+    ap.add_argument("--label", default="candidate")
+    ap.add_argument("--encoder", default=str(default_encoder_path(REPO)), help="candidate binary")
+    ap.add_argument("--self-baseline", default=DEFAULT_SELF_BASELINE, help="optional pre-change binary for self delta")
+    ap.add_argument("--streams-dir", default=None, help="directory containing the benchmark YUV clips (or CCAV1_STREAMS_DIR)")
+    ap.add_argument("--ref-aomenc", "--aomenc", dest="aomenc", default=None, help="reference aomenc binary")
+    ap.add_argument("--aomdec", default=None, help="aomdec binary")
+    ap.add_argument("--dav1d", default=None, help="dav1d binary")
+    ap.add_argument("--ffmpeg", default=None, help="ffmpeg binary")
     ap.add_argument("--frames", type=int, default=30)
     ap.add_argument("--cq-list", default="10,25,40,55")
     ap.add_argument("--workers", type=int, default=4)
@@ -252,16 +282,22 @@ def main():
 
     cache_dir = Path(args.cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    tlock = json.loads((REPO / "tests/bench/tools.lock.json").read_text(encoding="utf-8"))
-    tools = {k: v["path"] for k, v in tlock["tools"].items()}
+    tools = resolve_tools(["aomenc", "aomdec", "dav1d", "ffmpeg"], args)
+    if not Path(args.encoder).is_file():
+        raise SystemExit(f"Encoder binary not found: {args.encoder} (build with tests/scripts/build_ext.py first)")
 
-    clips = [dict(c) for c in DEFAULT_REAL_CLIPS if Path(c["path"]).is_file()]
+    clips = [dict(c) for c in load_real_clips(args.streams_dir) if Path(c["path"]).is_file()]
+    if not clips:
+        raise SystemExit("No benchmark YUV clips found. Pass --streams-dir DIR with the expected clips or set CCAV1_STREAMS_DIR.")
 
     frames = args.frames
     cqs = [int(x) for x in args.cq_list.split(",") if x.strip()]
 
 
-    self_suite, self_cached = get_or_compute_suite("self", args.self_baseline, clips, frames, cqs, tools, cache_dir, args.workers, args.timeout)
+    if args.self_baseline:
+        self_suite, self_cached = get_or_compute_suite("self", args.self_baseline, clips, frames, cqs, tools, cache_dir, args.workers, args.timeout)
+    else:
+        self_suite, self_cached = {"results_by_clip": {}}, False
     ref_suite, ref_cached = get_or_compute_suite("ref", tools["ref_aomenc"], clips, frames, cqs, tools, cache_dir, args.workers, args.timeout)
     cand_suite, _ = get_or_compute_suite("cand_" + args.label, args.encoder, clips, frames, cqs, tools, cache_dir, args.workers, args.timeout, refresh=True)
 
@@ -270,7 +306,7 @@ def main():
     for c in clips:
         lbl = c["label"]
         cps = cand_suite["results_by_clip"][lbl]
-        sps = self_suite["results_by_clip"][lbl]
+        sps = self_suite["results_by_clip"].get(lbl, [])
         rps = ref_suite["results_by_clip"][lbl]
         for p in cps:
             if p["status"] != "OK":
@@ -284,11 +320,12 @@ def main():
             sp = [p["psnr_avg"] for p in sps if p["status"] == "OK"]
             rr = [p["payload_kbps"] for p in rps if p["status"] == "OK"]
             rp = [p["psnr_avg"] for p in rps if p["status"] == "OK"]
-            try:
-                entry["vs_self_bd_psnr"] = bd_metric.bd_psnr(sr, sp, cr, cp, method="pchip")
-                entry["vs_self_bd_rate"] = bd_metric.bd_rate(sr, sp, cr, cp, method="pchip")
-            except bd_metric.BDError as e:
-                entry["vs_self_bd_error"] = str(e)
+            if sr and sp:
+                try:
+                    entry["vs_self_bd_psnr"] = bd_metric.bd_psnr(sr, sp, cr, cp, method="pchip")
+                    entry["vs_self_bd_rate"] = bd_metric.bd_rate(sr, sp, cr, cp, method="pchip")
+                except bd_metric.BDError as e:
+                    entry["vs_self_bd_error"] = str(e)
             if rr and rp:
                 try:
                     entry["vs_ref_bd_psnr"] = bd_metric.bd_psnr(rr, rp, cr, cp, method="pchip")
@@ -308,7 +345,7 @@ def main():
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "encoder": str(args.encoder),
         "encoder_sha256": sha256_file(args.encoder),
-        "self_baseline": str(args.self_baseline),
+        "self_baseline": str(args.self_baseline) if args.self_baseline else None,
         "self_cached": self_cached,
         "ref_cached": ref_cached,
         "frames_per_point": frames,

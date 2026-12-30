@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Incremental external Xcode build for ccAv1i on develop (zero writes inside repo).
+"""Xcode Release/Debug build wrapper for ccAv1i (standalone repository build).
 
-Passes SYMROOT / OBJROOT / DSTROOT / -derivedDataPath all outside repo, disables
-automatic Swift package resolution (prevents offline Rosetta hangs), and enforces
-that the returned binary is fresh relative to source files. On failure returns no
-binary path and exits 1, so callers can never accidentally run a stale artifact.
+Default output directory is <repo>/build/xcode (ignored by git); pass --build-dir
+to place build products anywhere else. Passes SYMROOT / OBJROOT / DSTROOT /
+-derivedDataPath explicitly, disables automatic Swift package resolution, and
+enforces that the returned binary is fresh relative to source files. On failure
+returns no binary path and exits 1, so callers never run a stale artifact.
 """
 
 import argparse
@@ -18,14 +19,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="Release", choices=["Release", "Debug"])
     ap.add_argument("--repo", default=str(Path(__file__).resolve().parents[2]))
-    ap.add_argument("--build-dir", default="/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/iter_build")
+    ap.add_argument("--build-dir", default=None, help="build output dir (default: <repo>/build/xcode)")
     ap.add_argument("--archs", default="arm64", help="explicit ARCHS (default arm64 native)")
     args = ap.parse_args()
 
     repo = Path(args.repo).resolve()
-    bdir = Path(args.build_dir).resolve()
-    if bdir == repo or repo in bdir.parents:
-        raise SystemExit(f"build-dir must be outside repo: {bdir}")
+    bdir = Path(args.build_dir).resolve() if args.build_dir else (repo / "build" / "xcode").resolve()
+    if bdir == repo:
+        raise SystemExit(f"build-dir cannot be the repo root itself: {bdir}")
     bdir.mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()

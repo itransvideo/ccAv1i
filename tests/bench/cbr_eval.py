@@ -27,11 +27,50 @@ WORKSPACE = REPO.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from media_io import yuv_frame_bytes, yuv_frame_count  # noqa: E402
-from compression_eval import run_decode, DEFAULT_REAL_CLIPS  # noqa: E402
+from compression_eval import run_decode, load_real_clips  # noqa: E402
+from tool_env import default_encoder_path, resolve_tools  # noqa: E402
 
-DEFAULT_ENCODER = WORKSPACE / "ref_upstream" / "iter_build" / "sym" / "Release" / "ccAv1i"
+DEFAULT_ENCODER = default_encoder_path(REPO)
 DEFAULT_TARGETS = [300, 800, 1500]
 
+
+def _make_spectral_tile(size: int, modes: int, kmin: int, kmax: int, alpha: float, std_target: float, seed: int):
+    import math
+    import random
+    rng = random.Random(seed)
+    waves = []
+    while len(waves) < modes:
+        kx, ky = rng.randint(-kmax, kmax), rng.randint(-kmax, kmax)
+        k2 = kx * kx + ky * ky
+        if k2 < kmin * kmin or k2 > kmax * kmax:
+            continue
+        waves.append((kx, ky, (k2 ** (-alpha / 2.0)) * rng.uniform(0.5, 1.5), rng.uniform(0, 2 * math.pi)))
+    scale = std_target / math.sqrt(sum(w[2] ** 2 * 0.5 for w in waves))
+    tile = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            v = sum(a * math.cos(2 * math.pi * (kx * x + ky * y) / size + ph) for kx, ky, a, ph in waves)
+            row.append(v * scale)
+        tile.append(row)
+    return tile
+
+
+def write_natural_synthetic_clip(path: Path, w: int, h: int, frames: int, seed: int) -> None:
+    """Deterministic tileable 1/f-spectrum texture with translational motion for CBR fallback."""
+    cw, ch = w // 2, h // 2
+    tile_y = _make_spectral_tile(256, 22, 1, 42, 1.5, 36.0, seed)
+    tile_c = _make_spectral_tile(128, 12, 1, 16, 1.5, 11.0, seed + 100)
+    with open(path, "wb") as f:
+        for n in range(frames):
+            dx, dy = (n * 2) % 256, n % 256
+            for y in range(h):
+                r0 = tile_y[(y + dy) % 256]
+                f.write(bytes(max(16, min(235, int(128 + r0[(x + dx) % 256]))) for x in range(w)))
+            for _ in range(2):
+                for y in range(ch):
+                    r0 = tile_c[(y + n) % 128]
+                    f.write(bytes(max(16, min(240, int(128 + r0[(x + 2 * n) % 128]))) for x in range(cw)))
 
 
 def ivf_frame_sizes(path: Path):
@@ -151,6 +190,10 @@ def eval_cbr_point(task):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--encoder", default=str(DEFAULT_ENCODER))
+    ap.add_argument("--aomdec", default=None, help="aomdec binary path")
+    ap.add_argument("--dav1d", default=None, help="dav1d binary path")
+    ap.add_argument("--ffmpeg", default=None, help="ffmpeg binary path")
+    ap.add_argument("--streams-dir", default=None, help="optional directory with standard benchmark YUV clips")
     ap.add_argument("--frames", type=int, default=30)
     ap.add_argument("--targets", default=",".join(str(t) for t in DEFAULT_TARGETS))
     ap.add_argument("--fps", default="30", help="fps passed to encoder, integer, ratio or decimal")
@@ -162,17 +205,27 @@ def main():
     ap.add_argument("--out-json", default=None)
     args = ap.parse_args()
 
-    tlock = json.loads((REPO / "tests/bench/tools.lock.json").read_text(encoding="utf-8"))["tools"]
-    tools = {"ref_aomdec": tlock["ref_aomdec"]["path"], "dav1d": tlock["dav1d"]["path"], "ffmpeg": tlock["ffmpeg"]["path"]}
-    clips = [dict(c) for c in DEFAULT_REAL_CLIPS if Path(c["path"]).is_file()]
+    tools = resolve_tools(["aomdec", "dav1d", "ffmpeg"], args)
+    binary_path = Path(args.encoder).resolve()
+    if not binary_path.is_file():
+        raise SystemExit(f"Encoder binary not found: {binary_path} (build with tests/scripts/build_ext.py first)")
 
     targets = [int(x) for x in args.targets.split(",") if x.strip()]
-    tasks = []
     with tempfile.TemporaryDirectory(prefix="cbr_eval_root_") as root_td:
+        clips = [dict(c) for c in load_real_clips(args.streams_dir) if Path(c["path"]).is_file()]
+        if not clips:
+            print("Standard benchmark YUV clips not found; using deterministic synthetic clips for CBR fallback.", flush=True)
+            from compression_eval import _CLIP_SPECS
+            for idx, (label, _fname, w, h) in enumerate(_CLIP_SPECS):
+                sp = Path(root_td) / f"synth_{label}.yuv"
+                write_natural_synthetic_clip(sp, w, h, args.frames, 11 + idx)
+                clips.append({"label": label, "path": str(sp), "width": w, "height": h, "fps": 30})
+
+        tasks = []
         for c in clips:
             for t in targets:
                 tasks.append({
-                    "encoder": str(Path(args.encoder).resolve()), "clip": c, "target": t,
+                    "encoder": str(binary_path), "clip": c, "target": t,
                     "frames": args.frames, "fps": args.fps, "kf_interval": args.kf_interval,
                     "max_err_pct": args.max_err_pct, "max_psnr_step": args.max_psnr_step,
                     "tools": tools, "timeout": args.timeout, "tmp_root": root_td,

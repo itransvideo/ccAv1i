@@ -1,62 +1,218 @@
-# ccAv1i（分支开发状态说明）
+# ccAv1i
 
-本仓库当前位于 `develop` 分支，正在进行产品化改造。改造前基线已打 tag **`legacy-baseline`**（对应提交 `29e93f6`，原分支 `ccAV1i_main` 未改动）。
+ccAv1i is a compact, standalone, single-pass **AV1 video encoder** written in C, targeting fast, low-latency, forward-only encoding on Apple Silicon.
 
-## 当前阶段：阶段 0（基线冻结与工程地基）
+It is designed to be small, self-contained, and easy to build: all encoder and bundled libaom-derived C sources and headers live inside this repository, with no git submodules and no source dependencies outside the repository.
 
-本阶段只做构建/测试/验证与合规地基，**尚未修改编码器 C 代码行为**：
+## Highlights
 
-- `tests/scripts/prepare_corpus.py`：生成确定性的 CI 测试语料（含奇数/非 64 对齐尺寸）并生成/校验 `tests/bench/corpus_manifest.json`（含真实 SHA256 与精确 I420 帧字节数校验），也支持在联网环境下载外测序列并写入真实 SHA256。
-- `tests/bench/anchors.json`：冻结的参考编码锚点参数模板（对齐帧率、GOP、帧数）。
-- `tests/bench/bench.py`：基线基准与验证脚本（独立临时目录、检查返回码与解码帧数、ffmpeg PSNR、PCHIP BD-RATE/BD-PSNR、RSS/体积/行数统计、已知崩溃/坏流复现矩阵）。无任何 `input()`/`ffplay` 交互，不写 `1.txt`/`2.txt` 到当前目录。
-- `tests/bench/ref_aom.lock` / `tools.lock.json`：锁定的纯净上游 commit SHA 与工具二进制路径/SHA256（不再使用本地被魔改过的 `../aom` Debug `aomenc` 做参考）。
+- **Forward-only, low-latency GOP**: no backward (future) reference frames, no alt-ref lookahead delay (`lag-in-frames=0` style operation).
+- **Single-pass encoding**: constant-quality CQ mode (`--cq-level`) and single-pass constant-bitrate mode (`--target-bitrate`).
+- **Compact block toolset**: fixed 64x64 superblocks, square block partitions from 8x8 up to 64x64, custom encoder core in `ccAv1/` on top of bundled libaom entropy coding, transforms, prediction and loop-filter primitives.
+- **Three presets**: `fast`, `default` (the default when omitted), and `slow` (highest compression).
+- **Self-contained build and tests**: builds entirely from this repository; boundary tests generate their own YUV inputs, and the CBR gate falls back to deterministic synthetic clips when standard benchmark YUVs are absent.
 
-运行基线测量（示例，约数分钟内完成）：
+## Platform and requirements
 
-```bash
-python3 tests/bench/bench.py --baseline-legacy --out build/baseline_report.json
-```
+- **Platform**: macOS on Apple Silicon (`arm64`). The Xcode project compiles ARM NEON / dotprod kernels with `-march=armv8.2-a+dotprod`. Linux and x86-64 builds are not currently configured in this repository.
+- **Build tools**: Xcode (providing `xcodebuild` and the macOS SDK) and Python 3. Build and verification scripts use only the Python standard library.
+- **Verification tools (for running tests, not for encoding)**:
+  - `aomdec` (from libaom)
+  - `dav1d` (VideoLAN AV1 decoder)
+  - `ffmpeg` (used for PSNR calculation and optional decoding)
 
-验证 Gate 0 负向测试（传入不存在的编码器路径，应非零退出且不生成伪造报告）：
+External tools such as `aomenc`, `aomdec`, `dav1d` and `ffmpeg` are only ever invoked as separate processes by test/benchmark scripts; none are linked into `ccAv1i`.
 
-```bash
-python3 tests/bench/bench.py --baseline-legacy --release-enc /nonexistent/ccAv1i --out /tmp/should_not_exist.json --markdown /tmp/should_not_exist.md
-```
+## Build
 
-已提交到 `develop` 的基线报告与 Gate 0 验收结果：
-
-- `docs/reports/baseline_v0.md` / `baseline_v0.json`：Release / Debug 速度、RSS、BD 数据、strip 前后单架构体积、代码行数及 12 个已知 bug 的 returncode 复现汇总。
-- `docs/reports/gate0_acceptance.md`：Gate 0 五项验收标准逐条核对与环境调整说明。
-- 一键复核 Gate 0（在已提交状态运行）：`python3 tests/scripts/check_gate0.py`
-
-## 合规与上游
-
-见 `LICENSE`、`PATENTS`、`THIRD_PARTY_NOTICES.md` 与 `UPSTREAM.md`。
-
-历史旧说明保存在 `readme.txt`（内容已标记为历史参考，部分描述已过时，以本文件与 `docs/reports/baseline_v0.md` 为准）。
-
-## 压缩性能小步迭代工具（当前阶段）
-
-- `tests/scripts/build_ext.py`：增量外部 Xcode 编译（产物在外部目录，不碰仓库内构建目录）。
-- `tests/bench/compression_eval.py`：固定 CQ 压缩性能对比评估（多解码器一致性与自产重建一致性铁律 + 相对未改前自身二进制和参考 aomenc 的 BD-PSNR/BD-RATE），基线结果缓存加速迭代。结果归档在 `docs/compression/`。
-
-## 当前编码模式与回归/码控验收工具（develop 最新）
-
-编码器当前 CLI 要点：
-
-- 位置参数为输入 YUV420p 文件，`-o`/`--output` 指定输出 IVF；宽高支持 **8 的倍数**（含非 64 对齐尺寸与单 SB 尺寸如 `64x64`、`128x64`），非 8 倍数干净报错退出。
-- `--limit` 缺省或设为 0 时编码全部输入帧；`--fps` 支持整数、小数（如 `29.97`）与分数（如 `30000/1001`）；`--kf-interval` 指定关键帧间隔。
-- 码控二选一：`--cq-level=0..63`（0 为非无损最高质量档，内部 qindex 下限为 1），或单遍 CBR `--target-bitrate=<kbps>`（不带 `--cq-level`；两者同时传入或 `--target-bitrate=0` 会在创建输出文件前干净报错退出）。CBR 采用基于实测锚点的对数速率模型前馈反演 + 累计预算反馈；建议验收窗口 ≥30 帧，前 1~2 帧为初值收敛期。
-- 默认不写自产重建文件；传 `--recon=<路径>` 时输出编码器自产重建 YUV（应与 `aomdec`/`dav1d` 解码结果逐字节一致）。
-
-推荐外部构建与验收命令（Apple Silicon 原生 arm64 构建，外部目录产物，不污染仓库）：
+From the repository root:
 
 ```bash
 python3 tests/scripts/build_ext.py --config Release
-python3 tests/scripts/regression_boundaries.py --workers=1
+```
+
+On success, the script prints a JSON object with `"ok": true` and the binary path:
+
+```text
+<repo>/build/xcode/sym/Release/ccAv1i
+```
+
+The build output directory defaults to `<repo>/build/xcode` (note that macOS case-insensitive filesystems may display this as `Build/`; it is ignored by `.gitignore`). To place build products elsewhere:
+
+```bash
+python3 tests/scripts/build_ext.py --config Release --build-dir /tmp/ccav1i_build
+```
+
+Useful options:
+
+- `--config Release|Debug` (default `Release`)
+- `--archs arm64` (default `arm64`)
+- `--repo PATH` (override repository root)
+- `--build-dir PATH` (override build output directory)
+
+You can also open `ccAv1i.xcodeproj` directly in Xcode and build the `ccAv1i` scheme.
+
+## Usage
+
+Encode an 8-bit 4:2:0 raw YUV file (`yuv420p` / I420 layout, planar Y then U then V) to an IVF (`.ivf`) AV1 stream:
+
+```bash
+./build/xcode/sym/Release/ccAv1i input.yuv \
+  --width=640 --height=480 \
+  --preset=default \
+  --cq-level=32 \
+  --fps=30 \
+  -o output.ivf
+```
+
+> **Note on option syntax:** use `--option=value` with an equals sign for long options (for example `--preset=fast`, not `--preset fast`).
+
+### Input requirements
+
+- Input format: uncompressed 8-bit 4:2:0 YUV (`yuv420p`), frame size `width * height * 3 / 2` bytes.
+- `--width` and `--height` must be positive **multiples of 8**. Non-64-aligned sizes (such as `360x232` or `64x72`) are supported and tested.
+
+### Command-line options
+
+| Option | Description |
+| --- | --- |
+| `input.yuv` (positional) | Path to raw `yuv420p` input file (required) |
+| `-o FILE` / `--output=FILE` | Output IVF file path (required; must differ from input) |
+| `-w N` / `--width=N` | Frame width in pixels, multiple of 8 (required) |
+| `-h N` / `--height=N` | Frame height in pixels, multiple of 8 (required) |
+| `--preset=fast\|default\|slow` | Speed/compression preset. **`default` is used when omitted.** |
+| `--fast=N` | Legacy numeric preset alias: `0=slow`, `1=fast`, `2=default` |
+| `--cq-level=N` | Constant quality level in `0..63` (default `32` if no rate mode is given). Lower = higher quality / bitrate. |
+| `--target-bitrate=KBPS` | Single-pass CBR target bitrate in kbps (positive integer). **Mutually exclusive with `--cq-level`.** |
+| `--fps=F` | Frame rate: integer (`30`), decimal (`29.97`) or ratio (`30000/1001`). Default `30`. |
+| `--limit=N` | Encode at most `N` frames. **Default encodes all frames in the input file.** |
+| `--kf-interval=N` | Keyframe interval in frames (default `100`, also aliased as `--kf-max-dist`) |
+| `--recon=FILE.yuv` | Also write the encoder's reconstructed YUV frames to `FILE.yuv` |
+
+Invalid parameter combinations (negative `--limit`, out-of-range `--cq-level`, non-multiple-of-8 dimensions, `--cq-level` combined with `--target-bitrate`, etc.) exit with code `1` and remove any partially written output IVF file.
+
+### Examples
+
+Highest-compression preset at CQ 40:
+
+```bash
+./build/xcode/sym/Release/ccAv1i input.yuv --width=640 --height=480 --preset=slow --cq-level=40 -o slow.ivf
+```
+
+Fastest preset:
+
+```bash
+./build/xcode/sym/Release/ccAv1i input.yuv --width=640 --height=480 --preset=fast --cq-level=30 -o fast.ivf
+```
+
+CBR at 800 kbps, 30 fps, with reconstruction dump:
+
+```bash
+./build/xcode/sym/Release/ccAv1i input.yuv --width=640 --height=480 \
+  --target-bitrate=800 --fps=30 --recon=rec.yuv -o cbr.ivf
+```
+
+### Decoding and playback
+
+Decode with any standard AV1 decoder, e.g.:
+
+```bash
+aomdec --rawvideo --i420 -o decoded_aom.yuv output.ivf
+dav1d --demuxer ivf --muxer yuv -i output.ivf -o decoded_dav1d.yuv
+ffmpeg -c:v libaom-av1 -i output.ivf -f rawvideo -pix_fmt yuv420p decoded_ffmpeg.yuv
+ffplay -f rawvideo -pix_fmt yuv420p -s 640x480 decoded_aom.yuv
+```
+
+When `--recon=rec.yuv` is passed, `rec.yuv` is byte-identical to the YUV decoded by both `aomdec` and `dav1d` (checked by the regression and CBR test gates).
+
+## Presets and reference performance
+
+| Preset | CLI | Legacy alias | Positioning |
+| --- | --- | --- | --- |
+| `fast` | `--preset=fast` | `--fast=1` | Fastest tier, aimed at matching `aomenc --cpu-used=4` speed |
+| `default` | `--preset=default` (or omitted) | `--fast=2` | Balanced middle tier |
+| `slow` | `--preset=slow` | `--fast=0` | Highest compression tier |
+
+Reference internal benchmark (5 real 640x480 / 384x256 clips, CQ `{10, 25, 40, 55}`, forward-only keyframe interval 100, single-threaded serial runs), compared against a **tool-aligned** libaom `aomenc` (3.15-era) configured with `--good --cpu-used=4 --passes=1 --end-usage=q --lag-in-frames=0 --threads=1 --kf-min-dist=100 --kf-max-dist=100` and matching encoder tool restrictions (e.g. no backward/alt-ref frames):
+
+| Preset | Mean BD-RATE (luma Y) vs aligned `aomenc` | Relative encode wall time |
+| --- | --- | --- |
+| `slow` | about **-9.2%** (smaller bitrate) | about **2.1x** |
+| `default` | about **+0.04%** (parity) | about **1.11x** |
+| `fast` | about **+2.9%** | about **1.00x** |
+
+These figures are internal measurements on a specific Apple Silicon machine and test set; results vary with content, resolution, machine load and libaom version. Without restricting `aomenc` to ccAv1i's tool subset (for example with `aomenc`'s full default toolset), the comparison point will differ.
+
+## Self-contained tests
+
+Install `aomdec` (libaom), `dav1d` and `ffmpeg` so they are on `PATH` (or pass explicit binary paths). Build the Release encoder first, then run:
+
+### 1. Boundary and CLI regression gate (26 checks)
+
+```bash
+python3 tests/scripts/regression_boundaries.py
+```
+
+- Generates deterministic synthetic YUVs in a temporary directory (auto-cleaned) — **no external video files needed**.
+- Covers standard sizes, non-64-aligned sizes (`360x232`, `640x360`, `64x72`, `192x64`, ...), single-superblock sizes, HD/FHD (`1280x720`, `1920x1080`), multi-keyframe interval, `CQ=0`, positive CBR, invalid-parameter rejection, and CLI ergonomics (input position, default encode-all frames, IVF fps header).
+- On every valid encode, verifies `aomdec` and `dav1d` both decode the exact expected frame count, and that `--recon` output, `aomdec` output and `dav1d` output are **byte-identical**.
+- Passes `26 passed, 0 failed` and exits `0` on success.
+
+### 2. CBR acceptance gate
+
+```bash
 python3 tests/bench/cbr_eval.py --workers=2
 ```
 
-- `build_ext.py`：增量外部 Xcode 编译，按源码最大 mtime 校验二进制新鲜度，禁用自动包解析并强制 `arch -arm64` 原生构建。
-- `regression_boundaries.py`：覆盖标准/非 64 对齐/单 SB 窄边界尺寸、自定义 KF 间隔、`cq-level=0`、CBR 正反例、非法尺寸/参数负例与 CLI 位置参数/缺省全帧行为。
-- `tests/bench/cbr_eval.py`：5 条 384x256 序列 × 3 档目标码率的 CBR 验收，检查双解码器帧数与自产 recon 一致性、ffmpeg 逐帧 PSNR 与码率偏差（默认门限 `|误差| ≤ 10%`），支持 `--fps`、`--kf-interval`、`--max-err-pct` 参数化复测。
+- Tests default CBR at target bitrates `300, 800, 1500` kbps (default 30 frames per point).
+- Checks IVF integrity and frame count, `aomdec`/`dav1d` decode, byte-exact recon agreement, container bitrate error within **±10%**, and ffmpeg PSNR frame-to-frame max step <= **15.0 dB**.
+- If the standard benchmark YUV clips (`tacomanarrows_640_480_30.yuv`, `kirland_640_480_30.yuv`, `thaloundeskmtg_640_480_30.yuv`, `input.yuv` [384x256], `BasketballPass1.yuv` [384x256]) are found, it uses them. Otherwise it automatically generates deterministic, natural-spectrum synthetic clips and still runs all 15 points against the **same thresholds**.
+
+### External tool and test stream resolution
+
+Decoders and `ffmpeg` are located in this order:
+
+1. Explicit CLI flags (`--aomdec`, `--dav1d`, `--ffmpeg`, and `--ref-aomenc` / `--aomenc` for compression eval)
+2. Environment variables (`CCAV1_AOMDEC` or `AOMDEC`, `CCAV1_DAV1D` or `DAV1D`, `CCAV1_FFMPEG` or `FFMPEG`, `CCAV1_AOMENC` or `REF_AOMENC` or `AOMENC`)
+3. Path recorded in `tests/bench/tools.lock.json`, **only if that file exists and is executable on the current machine**
+4. Search on `PATH` via `shutil.which`
+
+If a required tool cannot be found, the script exits non-zero with a clear message (it never fabricates a pass).
+
+For standard YUV test clips, `load_real_clips` searches `--streams-dir DIR` (if given), else `CCAV1_STREAMS_DIR` (if set), else `<repo>/streams` and `<repo>/../../streams` (i.e. two directories above the repository root).
+
+### 3. Optional BD-PSNR / BD-RATE evaluation
+
+`tests/bench/compression_eval.py` compares a candidate binary against a reference `aomenc` (and optionally an older `ccAv1i` binary via `--self-baseline`):
+
+```bash
+python3 tests/bench/compression_eval.py \
+  --label my_test \
+  --encoder ./build/xcode/sym/Release/ccAv1i \
+  --ref-aomenc /path/to/aomenc \
+  --streams-dir /path/to/yuv_streams \
+  --cq-list 10,25,40,55
+```
+
+It caches reference suites by binary SHA256 and parameters under `build/compression_cache/` and requires `--streams-dir` (or `CCAV1_STREAMS_DIR` / default stream locations) to contain the standard test clips.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `ccAv1/` | ccAv1i encoder core (rate control, mode/partition search, prediction, transform/quant wiring, bitstream and IVF muxing, CLI) |
+| `av1/` | Bundled libaom encoder/common sources, headers, config headers (`av1/config/`) and runtime CPU feature dispatch |
+| `common/` | libaom common utility sources (`args.c`, `ivfenc.c`, etc.) |
+| `third_party/fastfeat`, `third_party/vector` | Bundled libaom third-party support code (each with its own `LICENSE` and `README.libaom`) |
+| `av1/dotprod_kernels/` | 6 ARM NEON dotprod kernels plus `v315_inc/` self-contained headers (see `UPSTREAM.md` and `av1/dotprod_kernels/README.md`) |
+| `tests/scripts/build_ext.py` | Standalone Xcode Release/Debug build wrapper |
+| `tests/scripts/regression_boundaries.py` | Boundary, bit-exact recon, negative-CLI regression gate |
+| `tests/bench/cbr_eval.py`, `compression_eval.py` | CBR and compression/BD evaluators |
+| `ccAv1i.xcodeproj/` | Xcode project (`ccAv1i` scheme) |
+| `docs/` | Historical development reports and audits |
+
+## License and upstream provenance
+
+- Licensed under the **BSD 2-Clause License** (`LICENSE`), with the **Alliance for Open Media Patent License 1.0** (`PATENTS`).
+- ccAv1i incorporates and derives code from **libaom** (`https://aomedia.googlesource.com/aom`) and bundles `third_party/fastfeat` and `third_party/vector` from libaom.
+- See `UPSTREAM.md` for exact upstream snapshot provenance and `THIRD_PARTY_NOTICES.md` for redistribution compliance notes (including binary distributions reproducing `LICENSE` and accompanying `PATENTS`).

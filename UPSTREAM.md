@@ -1,23 +1,41 @@
-# Upstream Lineage and Zero-Patch Policy
+# Upstream Lineage and Source Layout
 
-## Legacy snapshot provenance (before refactor)
+ccAv1i is a **self-contained** source repository. Building `ccAv1i.xcodeproj` does not read source or header files outside this directory and does not require git submodules or network access.
 
-- The legacy `ccAv1i/av1/` source snapshot recorded `VERSION_STRING` = `3.6.0-326-g62e512207` in `av1/config/aom_version.h` (a libaom commit around Sept 2023, 326 commits after `v3.6.0`).
-- It is **not** an unmodified upstream tree:
-  - Compared with upstream parent commit `665d332a60fc6d348ebccf9891dea00be935ae37` (last upstream commit before the local author's own commits in `../aom` history), **40 source files are modified** (including `bitwriter.h` and `enums.h`), 0 added, 0 deleted.
-  - An earlier informal count of "34" only covered modified `.c` files that were part of the 75 files listed in the Xcode Sources phase and omitted modified headers.
-  - Full diff archive for archaeology only: `docs/reports/legacy_libaom_patches.diff`; file list and baseline explanation: `docs/reports/legacy_modified_files.txt`.
+## 1. libaom-derived source layout
 
-## Locked pristine upstream reference (Stage 0 baseline)
+ccAv1i incorporates and derives from **libaom** (`https://aomedia.googlesource.com/aom`), distributed under the BSD 2-Clause License (`LICENSE`) and the Alliance for Open Media Patent License 1.0 (`PATENTS`).
 
-- Official upstream repository URL: `https://aomedia.googlesource.com/aom`
-- Locked tag: `v3.6.0` (annotated tag object `b5fcaffbfd423cf49854805e5a6716e0c75e0c60`)
-- Locked commit SHA: `3c65175b1972da4a1992c1dae2365b48d13f9a8d` (2023-02-03, official commit by Wan-Teh Chang)
-- Fallback note: The exact intermediate snapshot commit `62e512207` is absent from the local git object database, and `git ls-remote` to official remote hosts timed out from this machine (network unavailable during Stage 0). Per the Stage-0 plan fallback rule, the nearest official release tag `v3.6.0` present in local git history was selected and locked. The pristine checkout was cloned via `--no-local` from local git objects and checked out at exact commit `3c65175b1972da4a1992c1dae2365b48d13f9a8d`; the `../aom` working tree was never used or modified.
-- External pristine checkout and Release build (outside this repository): sibling directory `../ref_upstream/` relative to the workspace root (`ref_upstream/aom`, `ref_upstream/build-release`, `ref_upstream/install-release`). Tool paths and SHA256 hashes are recorded in `tests/bench/tools.lock.json` and `tests/bench/ref_aom.lock`.
+- `av1/` contains a bundled libaom source tree snapshot (encoder, common, DSP, and config headers under `av1/config/`). The recorded base version header (`av1/config/aom_version.h`) reports `3.6.0-326-g62e512207`, with subsequent local encoder modifications and selected updates from newer libaom snapshots.
+- `common/` contains libaom utility sources (e.g. `args.c`, `ivfenc.c`) used by the standalone encoder executable.
+- `ccAv1/` is the custom ccAv1i encoder core, which also reuses or adapts libaom data structures, headers and algorithm implementations (original copyright/license headers are retained where applicable).
+- `third_party/fastfeat` and `third_party/vector` are copied from libaom's `third_party/` and keep their original `LICENSE` and `README.libaom` files.
 
-## Policy from Stage 1 onward
+Unlike upstream's CMake build, ccAv1i is compiled via `ccAv1i.xcodeproj`. Pre-generated configuration/RTCD headers in `av1/config/` and macro mappings in the project's headers wire the build to the pre-generated and dotprod kernel symbols used by the target.
 
-1. From Stage 1 onward, upstream libaom code lives only under `third_party/libaom` as a pinned, **zero-modification** submodule/source snapshot, built with upstream's own CMake configuration so each CPU architecture gets its own correct RTCD and `aom_config.h` (macOS universal binaries via separate per-arch builds + `lipo`, never sharing a hand-edited `aom_config.h`).
-2. CI enforces `git -C third_party/libaom diff --exit-code` and clean status.
-3. Local adaptations belong in `src/kernel/` (or self-written `src/syntax/` helpers for functions that are `static` upstream); we never de-static upstream functions or patch `entenc.c` to control behavior via global pointers.
+## 2. Vendored ARM dotprod kernels (`av1/dotprod_kernels/`)
+
+`av1/dotprod_kernels/` contains six ARM NEON dotprod translation units and a private include root `av1/dotprod_kernels/v315_inc/`:
+
+- `convolve_neon_dotprod.c`
+- `sad_neon_dotprod.c`
+- `sse_neon_dotprod.c`
+- `subpel_variance_neon_dotprod.c`
+- `sum_squares_neon_dotprod.c`
+- `variance_neon_dotprod.c`
+
+Provenance for these 6 `.c` files and the headers in `v315_inc/`:
+
+- Upstream checkout commit: **`8054d70ba7eb3c832d2e2d69d0994b844da30b62`** (`git describe`: `v3.15.3-565-g8054d70ba7`), which is byte-identical in content to the corresponding upstream `aom_dsp/arm/*_dotprod.c` and `av1/common/arm/convolve_neon_dotprod.c` sources.
+- `v315_inc/` contains the exact set of external headers required to compile those 6 translation units (43 headers: `config/aom_config.h`, `config/aom_dsp_rtcd.h`, `config/av1_rtcd.h` from that checkout's generated build config plus the referenced `aom_dsp/`, `av1/`, `aom_ports/` headers). All are copied verbatim with their original copyright/license headers intact.
+- Why a private include root is used: those 6 dotprod kernels depend on matching RTCD/config declarations (for example the `horizontal_long_add_u32x2` helper and dotprod RTCD prototypes from this snapshot). Passing `-iquote $(SRCROOT)/av1/dotprod_kernels/v315_inc` for **only those 6 files** keeps them consistent and self-contained, while the rest of the target uses the main in-tree `av1/config/` headers and maps to the resulting `_neon_dotprod` symbols. No external absolute include paths are needed.
+
+## 3. Historical provenance notes
+
+Earlier Stage-0 development notes referenced external sibling directories (such as `../ref_upstream`) for pristine reference `aomenc`/`aomdec` binaries and compliance comparisons. Those external checkouts were only used to produce comparison binaries and archived development reports in `docs/reports/`; they are **not required** to build or run the self-contained regression/CBR test gates in this repository. Historical reports under `docs/` are retained as an engineering record and may mention paths or Stage-0 policies that no longer apply to the standalone repository.
+
+## 4. Redistribution checklist
+
+- Retain `LICENSE` and `PATENTS` alongside source and binary distributions.
+- Keep original upstream copyright/license headers in libaom-derived files (including `av1/dotprod_kernels/` and `v315_inc/`).
+- Reproduce the BSD copyright notice, conditions and disclaimer (`LICENSE`) in documentation/accompanying materials when distributing compiled binaries.

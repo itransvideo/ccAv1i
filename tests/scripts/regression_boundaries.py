@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Boundary and CLI regression gate for ccAv1i (non-64-aligned sizes, CLI params, CBR/CQ bounds).
 
-Runs outside the repo (temp dir auto-cleaned). Requires an existing Release encoder binary
-and tools.lock.json entries for ref_aomdec and dav1d. Also passes --recon so recon byte-exactness
-is checked on every valid point.
+Runs in an auto-cleaned temporary directory and generates its own synthetic YUV inputs.
+Requires a built Release encoder (default <repo>/build/xcode/sym/Release/ccAv1i) plus
+aomdec and dav1d decoders (resolved from CLI flags, environment, tools.lock.json if present,
+or PATH). Passes --recon so recon byte-exactness is checked on every valid point.
 """
 
 import argparse
@@ -21,6 +22,7 @@ sys.path.insert(0, str(REPO / "tests" / "bench"))
 
 from compression_eval import run_decode  # noqa: E402
 from media_io import parse_ivf, yuv_frame_count  # noqa: E402
+from tool_env import default_encoder_path, resolve_tools  # noqa: E402
 
 
 def make_source(path: Path, w: int, h: int, frames: int) -> None:
@@ -78,17 +80,20 @@ def check_valid_point(binary, tools, case_dir, src, w, h, opts, frames, extra_ta
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--encoder", default="/Users/wangkai/Documents/work/Project_ccAv1/ref_upstream/iter_build/sym/Release/ccAv1i")
+    ap.add_argument("--encoder", default=str(default_encoder_path(REPO)))
+    ap.add_argument("--aomdec", default=None, help="aomdec binary path")
+    ap.add_argument("--dav1d", default=None, help="dav1d binary path")
     ap.add_argument("--workers", type=int, default=1)
     args = ap.parse_args()
 
     binary = Path(args.encoder)
-    tlock = json.loads((REPO / "tests/bench/tools.lock.json").read_text(encoding="utf-8"))["tools"]
-    tools = {"ref_aomdec": tlock["ref_aomdec"]["path"], "dav1d": tlock["dav1d"]["path"]}
+    if not binary.is_file():
+        raise SystemExit(f"Encoder binary not found: {binary} (build with tests/scripts/build_ext.py first)")
+    tools = resolve_tools(["aomdec", "dav1d"], args)
 
     failures = []
     passes = 0
-    tmp_root = Path(tempfile.mkdtemp(prefix="ccav1i_reg_", dir="/tmp"))
+    tmp_root = Path(tempfile.mkdtemp(prefix="ccav1i_reg_"))
 
     try:
         # 1. Parallel valid encode/decode/recon consistency matrix

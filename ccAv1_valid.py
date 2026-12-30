@@ -5,8 +5,8 @@ import numpy as np
 
 # All tool paths are configurable through the environment so the test can run on
 # machines with a different layout. Defaults match the original hard-coded paths.
-WORKROOT = os.environ.get("CCAV1_WORKROOT", "/Users/wangkai/Documents/work")
-PROJROOT = os.environ.get("CCAV1_PROJROOT", os.path.join(WORKROOT, "Project_ccAv1"))
+WORKROOT = os.environ.get("CCAV1_WORKROOT", os.path.dirname(os.path.abspath(__file__)))
+PROJROOT = os.environ.get("CCAV1_PROJROOT", os.path.dirname(os.path.abspath(__file__)))
 TEMPPATH = os.environ.get("CCAV1_TEMPPATH", os.path.join(WORKROOT, "temp"))
 
 # ccAv1i is built by ccAv1i.xcodeproj with SYMROOT=ccAv1i/build, so the products

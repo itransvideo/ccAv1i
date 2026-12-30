@@ -5,8 +5,8 @@ import matplotlib.pyplot as plt
 
 import bdrate
 
-WORKROOT = os.environ.get("CCAV1_WORKROOT", "/Users/wangkai/Documents/work")
-PROJROOT = os.environ.get("CCAV1_PROJROOT", os.path.join(WORKROOT, "Project_ccAv1"))
+WORKROOT = os.environ.get("CCAV1_WORKROOT", os.path.dirname(os.path.abspath(__file__)))
+PROJROOT = os.environ.get("CCAV1_PROJROOT", os.path.dirname(os.path.abspath(__file__)))
 tempfilepath = os.environ.get("CCAV1_TEMPPATH", os.path.join(WORKROOT, "temp")) + os.sep
 
 # Encoder/decoder binaries. ccAv1i is built by ccAv1i.xcodeproj with
@@ -75,7 +75,7 @@ def makeBDaom(paras=" ",frameNumber=10,fps = 25,qplist=[5,15,30,45,63],width=384
     ENC = ENC or ENC_AOM
 
     # "--tune-content="
-    # encPara =paras+" --limit={} --width={} --height={} --fps={}/1 --passes=1 --end-usage=q --cq-level=cqlevel -o /Users/wangkai/Documents/work/temp/test.ivf {}"\
+    # encPara =paras+" --limit={} --width={} --height={} --fps={}/1 --passes=1 --end-usage=q --cq-level=cqlevel -o test.ivf {}"\
     #     .format(frameNumber,width,height,fps,yuvfile)
     encPara =paras+" --limit={} --width={} --height={} --fps={}/1 --rt --kf-max-dist=60 --end-usage=q --cq-level=cqlevel -o {} {}".format(frameNumber,width,height,fps,ENC_OUT,yuvfile)
     # encPara =" --limit={} --width=416 --height=240 --fps={}/1 --lag-in-frames=0 --max-reference-frames=3 --passes=1 --end-usage=q --cq-level=cqlevel --auto-alt-ref=0 --gf-min-pyr-height=4 --gf-max-pyr-height=4 --aq-mode=0 --deltaq-mode=0 --use-fixed-qp-offsets=0 --enable-ab-partitions=0 --enable-1to4-partitions=0 --enable-rect-partitions=0 --sb-size=64 --max-partition-size=64 --min-partition-size=8 --cpu-used=8 -o test.ivf {}"\
