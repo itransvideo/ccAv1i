@@ -15,6 +15,8 @@
 void aom_start_encode(aom_writer *w, uint8_t *source) {
   w->buffer = source;
   w->pos = 0;
+  w->rate_on = 0;
+  w->rate_acc = 0;
   od_ec_enc_init(&w->ec, 62025);
 }
 

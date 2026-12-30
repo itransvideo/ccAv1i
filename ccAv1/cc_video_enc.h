@@ -118,6 +118,7 @@ struct _ccAv1_s{
     int sum_error[16][16];
     
     int encoding_stage;
+    int full_yuv_eval;
     int partition[16][16];
     uint8_t color_index_map[2][4096];
     TokenExtra color_token[3][4096];

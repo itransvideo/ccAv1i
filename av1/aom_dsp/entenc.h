@@ -43,6 +43,9 @@ struct od_ec_enc {
   int16_t cnt;
   /*Nonzero if an error occurred.*/
   int error;
+  /*When nonzero, range encoder advances byte offset without writing buffer bytes
+    (used explicitly by caller for trial bit counting).*/
+  int count_only;
 #if OD_MEASURE_EC_OVERHEAD
   double entropy;
   int nb_symbols;

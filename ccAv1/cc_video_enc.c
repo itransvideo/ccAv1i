@@ -49,8 +49,6 @@ static int cc_hier_q_target(int base_q, int pos16) {
     return AOMMAX(1, aq);
 }
 
-static int cc_default_encoding_stage = 1;
-int *pEncoding_stage = &cc_default_encoding_stage;
 
 BLOCK_SIZE getBsize(int block_size)
 {
@@ -250,7 +248,6 @@ int cc_encode_frame(
     }
 
     if (ccAv1->w == NULL) ccAv1->w = (aom_writer *)aom_calloc(1, sizeof(aom_writer));
-    pEncoding_stage = &ccAv1->encoding_stage;
     aom_start_encode(ccAv1->w, output_frame_data);
     ccAv1->w->allow_update_cdf = 1;
     
@@ -664,6 +661,7 @@ void* cc_encode_init(
     pccAv1->rate_correction_factors[KF_STD] = 1.0;
     
     pccAv1->encoding_stage = 1;
+    pccAv1->full_yuv_eval = 0;
     pccAv1->rdo_scratch = aom_calloc(1, sizeof(CCRdoScratch));
 
     return pccAv1;
@@ -1491,7 +1489,6 @@ int main(int argc, const char * argv[]) {
     enc_handle->kf_interval = global.kf_interval > 0 ? global.kf_interval : 100;
     enc_handle->fast_mode = global.fast_mode;
     enc_handle->target_bandwidth = bitrate * 1000;
-    pEncoding_stage = &enc_handle->encoding_stage;
 
     cc_encoder_set(enc_handle);
     av1_rc_init_minq_luts();

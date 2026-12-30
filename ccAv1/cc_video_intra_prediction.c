@@ -444,11 +444,11 @@ static int64_t cc_intra_eval_rdo_candidate_ex(
     if (luma_tx_override >= 0 && eob[0] == 0) return INT64_MAX / 4;
 
     cc_init_rate_cost_lut();
-    cc_fast_rate_acc = 0;
-    cc_fast_rate_on = 1;
+    ccAv1->w->rate_acc = 0;
+    ccAv1->w->rate_on = 1;
     cc_write_intra_block_syntax(ccAv1, block_x, block_y, block_size);
-    unsigned long long racc = cc_fast_rate_acc;
-    cc_fast_rate_on = 0;
+    unsigned long long racc = ccAv1->w->rate_acc;
+    ccAv1->w->rate_on = 0;
     if (!skip) {
         for (int plane = 0; plane < 3; ++plane)
             cc_cost_coeffs_txb_direct(ccAv1, qcoeff[plane], eob[plane], ent[plane],

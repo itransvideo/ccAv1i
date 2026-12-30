@@ -251,6 +251,12 @@ void cc_write_coeffs_txb(ccAv1_s *ccAv1, int blk_row, int blk_col, int plane,
   }
 }
 
+static uint16_t cc_rate_cost_lut[32768];
+
+uint16_t cc_rate_cost_from_prob(unsigned int p15) {
+  return cc_rate_cost_lut[p15];
+}
+
 void cc_init_rate_cost_lut(void) {
   static int done = 0;
   if (done) return;

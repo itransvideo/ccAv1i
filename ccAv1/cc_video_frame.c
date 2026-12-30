@@ -1046,7 +1046,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(
         }
     
     ccAv1->encoding_stage = 0;
-//    encoding_stage = ccAv1->encoding_stage;
+    ccAv1->w->ec.count_only = 1;
     
 //    cc_write_partition(ccAv1,PARTITION_NONE,block_x,block_y,getBsize(block_size));
     cc_encode_block(block_x,block_y,block_size,ccAv1);
@@ -1091,7 +1091,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Breadth_First(
         }
 
     ccAv1->encoding_stage = 1;
-//    encoding_stage = ccAv1->encoding_stage;
+    ccAv1->w->ec.count_only = 0;
 
     int rdmult = cc_compute_rd_mult_based_on_qindex(ccAv1);
     
@@ -1203,11 +1203,9 @@ ccAv1_s *ccAv1)
     static int cc_tree_depth = 0;
     const int _d_idx = cc_tree_depth++;
     const uint32_t start_tell = od_ec_enc_tell(&ccAv1->w->ec);
-    extern unsigned long long cc_fast_rate_acc;
-    extern int cc_fast_rate_on;
     const int fm_trial = (ccAv1->fast_mode && ccAv1->encoding_stage == 0);
     if (fm_trial) cc_init_rate_cost_lut();
-    const unsigned long long fr_base = cc_fast_rate_acc;
+    const unsigned long long fr_base = ccAv1->w->rate_acc;
     int none_split_bits,split_bits;
     uint64_t none_split_ssd,split_ssd;
     int64_t none_split_rd,split_rd;
@@ -1253,9 +1251,9 @@ ccAv1_s *ccAv1)
     CCRdoScratch *rrs = (CCRdoScratch *)ccAv1->rdo_scratch;
     CCInterReplayEntry *rcache = (ccAv1->encoding_stage == 0 && _d_idx < 4 && !ml_skip_none) ? cc_get_replay_cache(ccAv1) : NULL;
     if (!ml_skip_none) {
-        if (fm_trial) cc_fast_rate_on = 1;
+        if (fm_trial) ccAv1->w->rate_on = 1;
         cc_encode_block(block_x,block_y,block_size,ccAv1);
-        if (fm_trial) cc_fast_rate_on = 0;
+        if (fm_trial) ccAv1->w->rate_on = 0;
         if (rcache) {
             int nn = 0;
             for (int j = 0; j < mi_h; j++)
@@ -1270,7 +1268,7 @@ ccAv1_s *ccAv1)
             rrs->replay_none_n[_d_idx] = nn;
         }
         none_split_ssd = cc_trial_block_ssd(block_x, block_y, block_size, ccAv1, fm_trial);
-        none_split_bits = fm_trial ? (int)((cc_fast_rate_acc - fr_base + 128) >> 8)
+        none_split_bits = fm_trial ? (int)((ccAv1->w->rate_acc - fr_base + 128) >> 8)
                                    : (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
         cc_save_post_snap(&post_s, ccAv1, block_x, block_y, mi_w, mi_h);
     } else {
@@ -1291,7 +1289,7 @@ ccAv1_s *ccAv1)
             }
     }
 
-    const unsigned long long fr_after_none = cc_fast_rate_acc;
+    const unsigned long long fr_after_none = ccAv1->w->rate_acc;
     const int q = av1_dc_quant_QTX(ccAv1->quant_params.base_qindex, 0, 8);
     const double mult = (ccAv1->current_frame.frame_type == KEY_FRAME) ? (3.3 + 0.0015 * q) : (3.2 + 0.0015 * q);
     const double rdmult = 0.06 * (double)q * (double)q * mult;
@@ -1307,14 +1305,14 @@ ccAv1_s *ccAv1)
                     try_encode_for_partition_search(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
                 }
                 else{
-                    if (fm_trial) cc_fast_rate_on = 1;
+                    if (fm_trial) ccAv1->w->rate_on = 1;
                     cc_encode_block(block_x+i*block_size,block_y+j*block_size,block_size,ccAv1);
-                    if (fm_trial) cc_fast_rate_on = 0;
+                    if (fm_trial) ccAv1->w->rate_on = 0;
                     cc_updata_partition_context(ccAv1, (block_y+j*block_size)>>2,(block_x+i*block_size)>>2, getBsize(block_size));
                 }
                 if (!ml_skip_none) {
                     part_ssd += cc_trial_block_ssd(block_x+i*block_size, block_y+j*block_size, block_size, ccAv1, fm_trial);
-                    const int part_bits = fm_trial ? (int)((cc_fast_rate_acc - fr_after_none + 128) >> 8)
+                    const int part_bits = fm_trial ? (int)((ccAv1->w->rate_acc - fr_after_none + 128) >> 8)
                                                : (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
                     const int64_t part_rd = (int64_t)((double)part_bits * rdmult + (double)part_ssd * 128.0);
                     if (part_rd >= none_split_rd) { split_aborted = 1; break; }
@@ -1329,7 +1327,7 @@ ccAv1_s *ccAv1)
         split_rd = INT64_MAX;
     } else {
         split_ssd = cc_trial_block_ssd(block_x, block_y, block_size, ccAv1, fm_trial);
-        split_bits = fm_trial ? (int)((cc_fast_rate_acc - fr_after_none + 128) >> 8)
+        split_bits = fm_trial ? (int)((ccAv1->w->rate_acc - fr_after_none + 128) >> 8)
                                    : (int)((int)od_ec_enc_tell(&ccAv1->w->ec) - (int)start_tell);
         split_rd = (int64_t)((double)split_bits * rdmult + (double)split_ssd * 128.0);
     }
@@ -1403,6 +1401,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Depth_First(
         
 
         ccAv1->encoding_stage = 0;
+        ccAv1->w->ec.count_only = 1;
         try_encode_for_partition_search(block_x,block_y,block_size,ccAv1);
         
         // restore current context
@@ -1416,6 +1415,7 @@ PARTITION_TYPE cc_get_partition_bySearch_Depth_First(
                 if (((block_x>>6)*16 + i) < ccAv1->mi_width && ((block_y>>6)*16 + j) < ccAv1->mi_height && idx >= 0 && idx < ccAv1->mi_width*ccAv1->mi_height) { memcpy(ccAv1->mi_grid_base[idx],&mi_grid_base_mb[j][i],sizeof(MB_MODE_INFO)); }
             }
         ccAv1->encoding_stage = 1;
+        ccAv1->w->ec.count_only = 0;
     }
     if(ccAv1->partition[((block_y>>2)%16)][((block_x>>2)%16)]!=block_size)
         partition=PARTITION_SPLIT;

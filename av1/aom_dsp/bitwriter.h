@@ -38,6 +38,9 @@ struct aom_writer {
   uint8_t *buffer;
   od_ec_enc ec;
   uint8_t allow_update_cdf;
+  /*Per-writer rate estimation mode (no cross-instance global state).*/
+  int rate_on;
+  unsigned long long rate_acc;
 };
 
 typedef struct aom_writer aom_writer;
@@ -67,17 +70,15 @@ int aom_stop_encode(aom_writer *w);
 
 int aom_tell_size(aom_writer *w);
 
-extern int cc_fast_rate_on;
-extern unsigned long long cc_fast_rate_acc;
-extern uint16_t cc_rate_cost_lut[32768];
+uint16_t cc_rate_cost_from_prob(unsigned int p15);
 
 static INLINE void aom_write(aom_writer *w, int bit, int probability) {
   int p = (0x7FFFFF - (probability << 15) + probability) >> 8;
-  if (cc_fast_rate_on) {
+  if (w->rate_on) {
     unsigned int pf = bit ? (unsigned int)p : (32768u - (unsigned int)p);
     if (pf < 1) pf = 1;
     if (pf > 32767) pf = 32767;
-    cc_fast_rate_acc += cc_rate_cost_lut[pf];
+    w->rate_acc += cc_rate_cost_from_prob(pf);
     return;
   }
 #if CONFIG_BITSTREAM_DEBUG
@@ -109,11 +110,11 @@ static INLINE void aom_write_cdf(aom_writer *w, int symb,
 
 static INLINE void aom_write_symbol(aom_writer *w, int symb, aom_cdf_prob *cdf,
                                     int nsymbs) {
-  if (cc_fast_rate_on) {
+  if (w->rate_on) {
     int p15 = (symb > 0) ? ((int)cdf[symb - 1] - (int)cdf[symb]) : (32768 - (int)cdf[0]);
     if (p15 < 1) p15 = 1;
     if (p15 > 32767) p15 = 32767;
-    cc_fast_rate_acc += cc_rate_cost_lut[p15];
+    w->rate_acc += cc_rate_cost_from_prob((unsigned int)p15);
     return;
   }
   aom_write_cdf(w, symb, cdf, nsymbs);

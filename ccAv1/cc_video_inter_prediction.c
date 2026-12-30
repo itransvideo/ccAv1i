@@ -31,9 +31,6 @@ static INLINE TX_TYPE cc_inter_uv_tx_type(TX_SIZE uv_tx, TX_TYPE luma_tt, bool r
     return luma_tt;
 }
 
-int cc_fast_rate_on = 0;
-unsigned long long cc_fast_rate_acc = 0;
-uint16_t cc_rate_cost_lut[32768] = {0};
 
 
 
@@ -989,7 +986,6 @@ static uint8_t *cc_get_plane_pred_cached(ccAv1_s *ccAv1, ccAv1_frame_s *ref_img,
     return dst;
 }
 
-static int cc_fast_full_yuv_eval = 0;
 
 static int64_t cc_inter_eval_mode_cand_ex(
     ccAv1_s *ccAv1, const CCStdMvRefs *refs, int block_x, int block_y, int block_size,
@@ -1039,7 +1035,7 @@ static int64_t cc_inter_eval_mode_cand_ex(
     }
     struct macroblock_plane *qparams = qrs->cand_qparams;
 
-    const int luma_ev = (ccAv1->fast_mode == 1 && is_inter) && !cc_fast_full_yuv_eval;
+    const int luma_ev = (ccAv1->fast_mode == 1 && is_inter) && !ccAv1->full_yuv_eval;
     for (int plane = 0; plane < 3; ++plane) {
         TX_SIZE this_tx = plane_tx_arr[plane];
         if (luma_ev && plane > 0) {
@@ -1141,12 +1137,12 @@ static int64_t cc_inter_eval_mode_cand_ex(
     if (tx_type_override >= 0 && eob[0] == 0) return INT64_MAX / 4;
 
     cc_init_rate_cost_lut();
-    cc_fast_rate_acc = 0;
-    cc_fast_rate_on = 1;
+    ccAv1->w->rate_acc = 0;
+    ccAv1->w->rate_on = 1;
 
     cc_write_block_header_common(ccAv1, refs, block_x, block_y, block_size, is_inter, refs->mode_ctx, skip);
-    unsigned long long racc = cc_fast_rate_acc;
-    cc_fast_rate_on = 0;
+    unsigned long long racc = ccAv1->w->rate_acc;
+    ccAv1->w->rate_on = 0;
     if (!skip) {
         for (int plane = 0; plane < 3; ++plane)
             cc_cost_coeffs_txb_direct(ccAv1, qcoeff[plane], eob[plane], ent[plane],
@@ -1469,8 +1465,8 @@ static void cc_find_inter_mode_fast(ccAv1_s *ccAv1, int block_x, int block_y,
                                     MV_REFERENCE_FRAME *best_ref_frame_out) {
     const int fm_jtxn = (ccAv1->fast_mode == 1) ? 1 : 2;
     const int fm_uvn = (ccAv1->fast_mode == 1) ? 2 : 4;
-    const int saved_yuv_eval = cc_fast_full_yuv_eval;
-    if (ccAv1->fast_mode && ccAv1->encoding_stage == 1) cc_fast_full_yuv_eval = 1;
+    const int saved_yuv_eval = ccAv1->full_yuv_eval;
+    if (ccAv1->fast_mode && ccAv1->encoding_stage == 1) ccAv1->full_yuv_eval = 1;
     const int fm_topk = 5, fm_jtopk = 2, fm_intra_n = 1, fm_sms_mv = 0, fm_g_search = 1, fm_yn = 8, fm_jfilt = (ccAv1->fast_mode == 1) ? 1 : 0;
     BLOCK_SIZE bsize = subsize_lookup[0][(int)(log2(block_size >> 2))];
     const TX_SIZE luma_tx_size = AOMMIN(TX_64X64, max_txsize_lookup[bsize]);
@@ -1731,7 +1727,7 @@ static void cc_find_inter_mode_fast(ccAv1_s *ccAv1, int block_x, int block_y,
     *best_is_inter_out = best_is_inter;
     *best_uv_mode_out = best_uv_mode;
     cc_apply_std_ref_stack(ccAv1, std_refs_out);
-    cc_fast_full_yuv_eval = saved_yuv_eval;
+    ccAv1->full_yuv_eval = saved_yuv_eval;
 }
 
 static void cc_find_inter_mode_trial_fast(ccAv1_s *ccAv1, int block_x, int block_y,

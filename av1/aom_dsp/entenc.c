@@ -23,8 +23,6 @@
 #define OD_LOG2(x) (M_LOG2E * log(x))
 #endif  // OD_MEASURE_EC_OVERHEAD
 
-extern int *pEncoding_stage;
-
 /*A range encoder.
   See entdec.c and the references for implementation details \cite{Mar79,MNW98}.
 
@@ -111,14 +109,13 @@ static void od_ec_enc_normalize(od_ec_enc *enc, od_ec_enc_window low,
     mask = mask - 0x01;
     output = output & mask;
 
-      if(!pEncoding_stage || (*pEncoding_stage)==1)
-      {
-    // Write data in a single operation
-    write_enc_data_to_out_buf(out, offs, output, carry, &enc->offs,
-                              num_bytes_ready);
-      }
-      else
-          enc->offs = offs + num_bytes_ready;
+    if (!enc->count_only) {
+      // Write data in a single operation
+      write_enc_data_to_out_buf(out, offs, output, carry, &enc->offs,
+                                num_bytes_ready);
+    } else {
+      enc->offs = offs + num_bytes_ready;
+    }
       
     // Update state of the encoder: enc->cnt to contain the number of residual
     // bits
@@ -150,6 +147,7 @@ void od_ec_enc_reset(od_ec_enc *enc) {
      one byte + one carry bit.*/
   enc->cnt = -9;
   enc->error = 0;
+  enc->count_only = 0;
 #if OD_MEASURE_EC_OVERHEAD
   enc->entropy = 0;
   enc->nb_symbols = 0;
@@ -397,10 +395,13 @@ void od_ec_enc_checkpoint(od_ec_enc *dst, const od_ec_enc *src) {
 void od_ec_enc_rollback(od_ec_enc *dst, const od_ec_enc *src) {
   unsigned char *buf;
   uint32_t storage;
+  int count_only;
   assert(dst->storage >= src->storage);
   buf = dst->buf;
   storage = dst->storage;
+  count_only = dst->count_only;
   OD_COPY(dst, src, 1);
   dst->buf = buf;
   dst->storage = storage;
+  dst->count_only = count_only;
 }
