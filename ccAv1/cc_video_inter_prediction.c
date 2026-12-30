@@ -1074,6 +1074,8 @@ static uint8_t *cc_get_plane_pred_cached(ccAv1_s *ccAv1, ccAv1_frame_s *ref_img,
     return dst;
 }
 
+static int cc_fast1_full_yuv_eval = 0;
+
 static int64_t cc_inter_eval_mode_cand_ex(
     ccAv1_s *ccAv1, const CCStdMvRefs *refs, int block_x, int block_y, int block_size,
     BLOCK_SIZE bsize, TX_SIZE luma_tx_size, TX_SIZE uv_tx_size,
@@ -1122,7 +1124,7 @@ static int64_t cc_inter_eval_mode_cand_ex(
     }
     struct macroblock_plane *qparams = qrs->cand_qparams;
 
-    const int luma_ev = (ccAv1->fast_mode && is_inter);
+    const int luma_ev = (ccAv1->fast_mode && is_inter) && !cc_fast1_full_yuv_eval;
     for (int plane = 0; plane < 3; ++plane) {
         TX_SIZE this_tx = plane_tx_arr[plane];
         if (luma_ev && plane > 0) {
@@ -1550,7 +1552,11 @@ static void cc_find_inter_mode_fast(ccAv1_s *ccAv1, int block_x, int block_y,
                                     TX_TYPE *best_tx_type_out,
                                     int *best_filter_out,
                                     MV_REFERENCE_FRAME *best_ref_frame_out) {
-    const int fm_topk = 5, fm_jtopk = 2, fm_jtxn = 2, fm_intra_n = 1, fm_sms_mv = 0, fm_g_search = 1, fm_yn = 8, fm_uvn = 4, fm_jfilt = (ccAv1->fast_mode == 1) ? 1 : 0;
+    const int fm_jtxn = (ccAv1->fast_mode == 1) ? 1 : 2;
+    const int fm_uvn = (ccAv1->fast_mode == 1) ? 2 : 4;
+    const int saved_yuv_eval = cc_fast1_full_yuv_eval;
+    if (ccAv1->fast_mode == 1 && ccAv1->encoding_stage == 1) cc_fast1_full_yuv_eval = 1;
+    const int fm_topk = 5, fm_jtopk = 2, fm_intra_n = 1, fm_sms_mv = 0, fm_g_search = 1, fm_yn = 8, fm_jfilt = (ccAv1->fast_mode == 1) ? 1 : 0;
     BLOCK_SIZE bsize = subsize_lookup[0][(int)(log2(block_size >> 2))];
     const TX_SIZE luma_tx_size = AOMMIN(TX_64X64, max_txsize_lookup[bsize]);
     const TX_SIZE uv_tx_size = max_txsize_rect_lookup[ss_size_lookup[bsize][1][1]];
@@ -1810,6 +1816,7 @@ static void cc_find_inter_mode_fast(ccAv1_s *ccAv1, int block_x, int block_y,
     *best_is_inter_out = best_is_inter;
     *best_uv_mode_out = best_uv_mode;
     cc_apply_std_ref_stack(ccAv1, std_refs_out);
+    cc_fast1_full_yuv_eval = saved_yuv_eval;
 }
 
 static void cc_find_inter_mode_trial_fast(ccAv1_s *ccAv1, int block_x, int block_y,
@@ -1859,7 +1866,8 @@ static void cc_find_inter_mode_trial_fast(ccAv1_s *ccAv1, int block_x, int block
     MV_REFERENCE_FRAME prf_arr[4];
     double psc_arr[4];
     int npool = 0;
-    for (int c = 0; c < 4; ++c) {
+    const int n_proxy_c = (ccAv1->fast_mode == 1) ? 6 : 4;
+    for (int c = 0; c < n_proxy_c; ++c) {
         PREDICTION_MODE m;
         MV mv;
         int ridx = 0;
@@ -1869,9 +1877,13 @@ static void cc_find_inter_mode_trial_fast(ccAv1_s *ccAv1, int block_x, int block
         if (c == 0) { m = NEWMV; mv = mv_l; }
         else if (c == 1) { m = NEARESTMV; mv = std_l.nearest_mv.as_mv; }
         else if (c == 2) { m = NEARMV; mv = std_l.near_mv.as_mv; }
-        else {
+        else if (c == 3) {
             if (!cfg_gold) continue;
             m = NEWMV; mv = mv_l; rf = GOLDEN_FRAME; rp = &std_g; ri = ref_g_img;
+        } else if (c == 4) {
+            m = NEARESTMV; mv = std_g.nearest_mv.as_mv; rf = GOLDEN_FRAME; rp = &std_g; ri = ref_g_img;
+        } else {
+            m = NEARMV; mv = std_g.near_mv.as_mv; rf = GOLDEN_FRAME; rp = &std_g; ri = ref_g_img;
         }
         const uint64_t sse = cc_fast_proxy_luma_sse(ccAv1, ri, block_x, block_y, w_px, h_px, mv);
         const double score = (double)sse * (m == NEWMV ? cfg_pen : 1.0);
@@ -2456,12 +2468,31 @@ void cc_sms_ml_partition_flags(ccAv1_s *ccAv1, int block_x, int block_y, int blo
     features[0] = logf(1.0f + (float)whole.sse);
     features[1] = logf(1.0f + (float)whole.var);
     const int half = block_size >> 1;
-    for (int r = 0; r < 4; ++r) {
-        const int sx = block_x + (r & 1) * half;
-        const int sy = block_y + (r >> 1) * half;
-        CCSmsFeatVal sub = cc_sms_me_get(ccAv1, sx, sy, half, 0);
-        features[2 + 2 * r] = logf(1.0f + (float)sub.sse);
-        features[3 + 2 * r] = logf(1.0f + (float)sub.var);
+    if (ccAv1->fast_mode == 1) {
+        ccAv1_frame_s *lref = cc_ref_img_for(ccAv1, LAST_FRAME);
+        const int rs_st = ccAv1->pCur_frame->stride[0], rf_st = lref->stride[0];
+        const int bx0 = whole.mv_col / 8, by0 = whole.mv_row / 8;
+        for (int r = 0; r < 4; ++r) {
+            const int sx = block_x + (r & 1) * half, sy = block_y + (r >> 1) * half;
+            const int px = CLIP(bx0, -sx, ccAv1->width - sx - half), py = CLIP(by0, -sy, ccAv1->height - sy - half);
+            const uint8_t *sp = ccAv1->pCur_frame->frame[0] + sy * rs_st + sx;
+            const uint8_t *rp = lref->frame[0] + (sy + py) * rf_st + (sx + px);
+            const uint32_t sse = (uint32_t)aom_sse(sp, rs_st, rp, rf_st, half, half);
+            int64_t rsum_s = 0;
+            for (int rr = 0; rr < half; ++rr)
+                for (int cc = 0; cc < half; ++cc) rsum_s += (int)sp[rr * rs_st + cc] - (int)rp[rr * rf_st + cc];
+            const uint32_t var = sse - (uint32_t)(((uint64_t)(rsum_s * rsum_s)) / (uint32_t)(half * half));
+            features[2 + 2 * r] = logf(1.0f + (float)sse);
+            features[3 + 2 * r] = logf(1.0f + (float)var);
+        }
+    } else {
+        for (int r = 0; r < 4; ++r) {
+            const int sx = block_x + (r & 1) * half;
+            const int sy = block_y + (r >> 1) * half;
+            CCSmsFeatVal sub = cc_sms_me_get(ccAv1, sx, sy, half, 0);
+            features[2 + 2 * r] = logf(1.0f + (float)sub.sse);
+            features[3 + 2 * r] = logf(1.0f + (float)sub.var);
+        }
     }
     const int q = av1_dc_quant_QTX(ccAv1->quant_params.base_qindex, 0, 8);
     features[10] = logf(1.0f + (float)(q * q) / 256.0f);

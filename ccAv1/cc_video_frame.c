@@ -1302,7 +1302,8 @@ ccAv1_s *ccAv1)
     int p4x4=mi_x0+mi_y0*ccAv1->mi_grid_base_stride;
 
     const int ml_ns_agg = 2, ml_so_agg = 3;
-    const float ml_ns_off = 0.0f, ml_so_off = ccAv1->fast_mode ? 2.0f : 0.5f;
+    const float ml_ns_off = (ccAv1->fast_mode == 1) ? 1.2f : 0.0f;
+    const float ml_so_off = (ccAv1->fast_mode == 1) ? 0.3f : (ccAv1->fast_mode ? 2.0f : 0.5f);
     int ml_no_split = 0, ml_skip_none = 0;
     if (ccAv1->current_frame.frame_type != KEY_FRAME &&
         block_size >= 16 &&
