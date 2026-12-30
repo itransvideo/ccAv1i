@@ -1292,7 +1292,7 @@ static TX_TYPE cc_inter_intra_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *
                                                     qcoeff, dqcoeff, &eob, get_scan(luma_tx_size, (TX_TYPE)t), &quant_param);
         if (eob == 0) continue;
         uint8_t recon_tmp[64 * 64];
-        for (int r = 0; r < h; ++r) memcpy(&recon_tmp[r * w], &pred[r * w], w);
+        memcpy(recon_tmp, pred, (size_t)(w * h));
         TxfmParam itxfm_param = {0};
         itxfm_param.tx_type = (TX_TYPE)t;
         itxfm_param.tx_size = luma_tx_size;
@@ -1303,7 +1303,8 @@ static TX_TYPE cc_inter_intra_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *
         itxfm_param.tx_set_type = tx_set_type;
         av1_inv_txfm_add(dqcoeff, recon_tmp, w, &itxfm_param);
         uint64_t ssd = (uint64_t)aom_sse(src, ccAv1->pCur_frame->stride[0], recon_tmp, w, w, h), nnz = 0;
-        for (int k = 0; k < (int)av1_get_max_eob(luma_tx_size); ++k) if (qcoeff[k] != 0) nnz++;
+        const int16_t *const nnz_sc = get_scan(luma_tx_size, (TX_TYPE)t)->scan;
+        for (int k = 0; k < (int)eob; ++k) if (qcoeff[nnz_sc[k]] != 0) nnz++;
         const double pre_score = (double)ssd * 128.0 + (double)rdmult * (double)nnz * 4.0;
         if (pre_score < best_pre) { best_pre = pre_score; chal_t = t; }
     }
@@ -1374,7 +1375,8 @@ static TX_TYPE cc_inter_select_tx_type(ccAv1_s *ccAv1, const CCStdMvRefs *refs, 
         itxfm_param.tx_set_type = tx_set_type;
         av1_inv_txfm_add(dqcoeff, recon_tmp, w, &itxfm_param);
         uint64_t ssd = (uint64_t)aom_sse(src, src_stride, recon_tmp, w, w, h), nnz = 0;
-        for (int q = 0; q < (int)av1_get_max_eob(luma_tx_size); ++q) if (qcoeff[q] != 0) nnz++;
+        const int16_t *const nnz_sc = get_scan(luma_tx_size, (TX_TYPE)t)->scan;
+        for (int q = 0; q < (int)eob; ++q) if (qcoeff[nnz_sc[q]] != 0) nnz++;
         const double pre_score = (double)ssd * 128.0 + (double)rdmult * (double)nnz * 4.0;
         for (int pos = 0; pos < 3; ++pos) {
             if (pre_score < top_score[pos]) {
@@ -1420,9 +1422,10 @@ static int cc_inter_tx_shortlist3_impl(ccAv1_s *ccAv1, MV_REFERENCE_FRAME rf, in
     int top_t[3];
     for (int q = 0; q < 3; ++q) { top_score[q] = 1e30; top_t[q] = -1; }
     static const int k_fm_tx_types[6] = {1, 2, 3, 9, 10, 11};
-    const int n_t_iter = ccAv1->fast_mode ? 6 : (TX_TYPES - 1);
+    const int use_short6 = ccAv1->fast_mode || ccAv1->encoding_stage == 0;
+    const int n_t_iter = use_short6 ? 6 : (TX_TYPES - 1);
     for (int ti = 0; ti < n_t_iter; ++ti) {
-        const int t = ccAv1->fast_mode ? k_fm_tx_types[ti] : (ti + 1);
+        const int t = use_short6 ? k_fm_tx_types[ti] : (ti + 1);
         if (!av1_ext_tx_used[tx_set_type][t]) continue;
         TxfmParam txfm_param = {0};
         txfm_param.tx_type = (TX_TYPE)t;
@@ -1449,7 +1452,8 @@ static int cc_inter_tx_shortlist3_impl(ccAv1_s *ccAv1, MV_REFERENCE_FRAME rf, in
         itxfm_param.tx_set_type = tx_set_type;
         av1_inv_txfm_add(dqcoeff, recon_tmp, w, &itxfm_param);
         uint64_t ssd = (uint64_t)aom_sse(src, src_stride, recon_tmp, w, w, h), nnz = 0;
-        for (int q = 0; q < (int)av1_get_max_eob(luma_tx_size); ++q) if (qcoeff[q] != 0) nnz++;
+        const int16_t *const nnz_sc = get_scan(luma_tx_size, (TX_TYPE)t)->scan;
+        for (int q = 0; q < (int)eob; ++q) if (qcoeff[nnz_sc[q]] != 0) nnz++;
         const double pre_score = (double)ssd * 128.0 + (double)rdmult * (double)nnz * 4.0;
         for (int pos = 0; pos < 3; ++pos) {
             if (pre_score < top_score[pos]) {
@@ -1966,7 +1970,11 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
     int best_inter_ref_idx = 0;
     MV best_inter_mv = searched_l;
     best_inter_mv = searched_l;
+    const int trial_rdo_light = (!ccAv1->fast_mode && ccAv1->encoding_stage == 0);
     for (int i = 0; i < n_cands; ++i) {
+        if (trial_rdo_light &&
+            ((cands[i].mode == NEWMV && cands[i].ref_mv_idx > 0) ||
+             (cands[i].mode == NEARMV && cands[i].ref_mv_idx > 0))) continue;
         int64_t cost = cc_inter_eval_mode_cand(ccAv1, &std_l, block_x, block_y, block_size,
                                                bsize, luma_tx_size, uv_tx_size,
                                                1, cands[i].mode, UV_DC_PRED, cands[i].ref_mv_idx,
@@ -2035,7 +2043,8 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
             if (bi >= 0) j_used[bi] = 1;
         }
         int64_t j_global_cost = INT64_MAX;
-        for (int k = 0; k < 3; ++k) {
+        const int jtop_cap = (!ccAv1->fast_mode && ccAv1->encoding_stage == 0) ? 2 : 3;
+        for (int k = 0; k < jtop_cap; ++k) {
             const int ci = j_top_idx[k];
             if (n_all_inter == 0) continue;
             ccAv1_frame_s *j_ref_img = cc_ref_img_for(ccAv1, all_inter[ci].rf);

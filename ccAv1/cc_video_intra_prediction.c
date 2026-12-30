@@ -576,7 +576,8 @@ static TX_TYPE cc_intra_select_luma_tx_type(ccAv1_s *ccAv1, MACROBLOCKD *xd, int
                 int d = (int)src[r * ccAv1->pCur_frame->stride[0] + c] - (int)recon_tmp[r * w + c];
                 ssd += (uint64_t)(d * d);
             }
-        for (int k = 0; k < (int)av1_get_max_eob(luma_tx_size); ++k) if (qcoeff[k] != 0) nnz++;
+        const int16_t *const nnz_sc = get_scan(luma_tx_size, (TX_TYPE)t)->scan;
+        for (int k = 0; k < (int)eob; ++k) if (qcoeff[nnz_sc[k]] != 0) nnz++;
         const double pre_score = (double)ssd * 128.0 + (double)rdmult * (double)nnz * 4.0;
         for (int pos = 0; pos < 3; ++pos) {
             if (pre_score < top_score[pos]) {
