@@ -32,7 +32,7 @@ struct _ccAv1_s{
     int SB_width,SB_height;
     int mi_width,mi_height;
     int kf_interval;
-    int fast_mode;
+    int fast_mode;  /* preset tier code: 0 = slow (highest compression), 1 = fast (fastest), 2 = default (middle tier, CLI default) */
     void *std_refs_cm;
     void *std_refs_cur_buf;
     void *rdo_scratch;
@@ -160,7 +160,7 @@ struct ccAv1EncoderConfig {
     int fps_den;
     int kf_interval;
     int framelimit;
-    int fast_mode;
+    int fast_mode;  /* preset tier code: 0 = slow (highest compression), 1 = fast (fastest), 2 = default (middle tier, CLI default) */
     int inputfile_set;
     int cq_level_set;
     int debug_enabled;

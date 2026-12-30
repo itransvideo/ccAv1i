@@ -19,6 +19,7 @@
 #include "cc_video_frame.h"
 #include "cc_bitrate_control.h"
 
+
 #if DUMP_BITSTREAM
 FILE *dumpBitstream=NULL;
 #endif
@@ -1327,7 +1328,8 @@ static const struct arg_def cc_arg_kf = ARG_DEF(NULL, "kf-interval", 1, "Keyfram
 static const struct arg_def cc_arg_kf2 = ARG_DEF(NULL, "kf-max-dist", 1, "Alias for kf-interval");
 static const struct arg_def cc_arg_recon = ARG_DEF(NULL, "recon", 1, "Optional output path for reconstructed YUV");
 static const struct arg_def cc_arg_debug = ARG_DEF(NULL, "debug", 0, "Enable encoder block debug log");
-static const struct arg_def cc_arg_fast = ARG_DEF(NULL, "fast", 1, "Fast preset (0=high compression default, 1=fast mode, 2=enhanced-quality fast mode)");
+static const struct arg_def cc_arg_preset = ARG_DEF(NULL, "preset", 1, "Preset tier: fast (fastest), default (balanced middle tier, used when omitted), slow (highest compression)");
+static const struct arg_def cc_arg_fast = ARG_DEF(NULL, "fast", 1, "Legacy numeric preset alias (0=slow, 1=fast, 2=default); prefer --preset=fast|slow|default");
 
 void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
 {
@@ -1338,6 +1340,7 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
     memset(global, 0, sizeof(*global));
     global->cq_level = -1;
     global->kf_interval = 100;
+    global->fast_mode = 2;  /* default tier = middle ("default") preset */
     global->framerate = 30;
     global->fps_den = 1;
 
@@ -1388,6 +1391,14 @@ void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
             snprintf(global->reconfile, sizeof(global->reconfile), "%s", arg.val);
         } else if (arg_match(&arg, &cc_arg_debug, argi)) {
             global->debug_enabled = 1;
+        } else if (arg_match(&arg, &cc_arg_preset, argi)) {
+            if (strcmp(arg.val, "fast") == 0) global->fast_mode = 1;
+            else if (strcmp(arg.val, "slow") == 0) global->fast_mode = 0;
+            else if (strcmp(arg.val, "default") == 0) global->fast_mode = 2;
+            else {
+                fprintf(stderr, "Invalid preset value: %s (expected fast, slow or default)\n", arg.val);
+                exit(1);
+            }
         } else if (arg_match(&arg, &cc_arg_fast, argi)) {
             global->fast_mode = arg_parse_int(&arg);
         } else if (arg_match(&arg, &cc_arg_output, argi)) {
@@ -1781,7 +1792,7 @@ int main(int argc, const char * argv[]) {
                     cbr_slope_inter = AOMMAX(0.005, AOMMIN(0.06, 0.7 * cbr_slope_inter + 0.3 * b_cl));
                 }
                 cbr_prev_q_inter = q_used; cbr_prev_b_inter = actual_bits;
-                cbr_qref_inter = q_used; cbr_bref_inter = AOMMAX(256.0, actual_bits);
+                cbr_qref_inter = q_used; cbr_bref_inter = AOMMAX(256.0, 0.5 * cbr_bref_inter + 0.5 * actual_bits);
                 cbr_have_inter = 1;
             }
         }
