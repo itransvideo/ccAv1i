@@ -15,6 +15,17 @@
 #include "cc_write_bitstream.h"
 #include "cc_libaom_decls.h"
 
+static int try_encode_for_partition_search( int block_x, int block_y, int block_size, ccAv1_s *ccAv1);
+static void cc_copy_context(PARTITION_CONTEXT* dst_part,ENTROPY_CONTEXT* dst_entropy0,ENTROPY_CONTEXT* dst_entropy1,ENTROPY_CONTEXT* dst_entropy2,TXFM_CONTEXT* dst_txfm,PARTITION_CONTEXT* src_part,ENTROPY_CONTEXT *src_entropy0,ENTROPY_CONTEXT *src_entropy1,ENTROPY_CONTEXT *src_entropy2,TXFM_CONTEXT* src_txfm,int length);
+static int cc_compute_rd_mult_based_on_qindex(ccAv1_s *ccAv1);
+static void cc_filter_horz(ccAv1_s*ccAv1,uint8_t *dst, int dst_stride, AV1_DEBLOCKING_PARAMETERS *params);
+static void cc_filter_vert(ccAv1_s*ccAv1,uint8_t *dst, int dst_stride, AV1_DEBLOCKING_PARAMETERS *params);
+static void cc_loop_filter_frame_init(ccAv1_s *ccAv1,int plane_start,int plane_end);
+static int cc_get_free_fb(ccAv1_s *ccAv1);
+static void cc_assign_frame_buffer_p(RefCntBuffer **lhs_ptr, RefCntBuffer *rhs_ptr);
+static int cc_get_ref_frame_flags(ccAv1_s *ccAv1,const YV12_BUFFER_CONFIG *ref_frames[INTER_REFS_PER_FRAME]);
+static RefCntBuffer *cc_get_ref_frame_buf( ccAv1_s *ccAv1, const MV_REFERENCE_FRAME ref_frame);
+
 
 
 
@@ -140,7 +151,7 @@ int cc_get_ref_frame_map_idx(ccAv1_s *ccAv1,
              ? ccAv1->remapped_ref_idx[ref_frame - LAST_FRAME]
              : INVALID_IDX;
 }
-RefCntBuffer *cc_get_ref_frame_buf(
+static RefCntBuffer *cc_get_ref_frame_buf(
             ccAv1_s *ccAv1, const MV_REFERENCE_FRAME ref_frame) {
   const int map_idx = cc_get_ref_frame_map_idx(ccAv1, ref_frame);
   return (map_idx != INVALID_IDX) ? ccAv1->ref_frame_map[map_idx] : NULL;
@@ -171,7 +182,7 @@ const MV_REFERENCE_FRAME
       ALTREF2_FRAME, LAST2_FRAME,  LAST3_FRAME,
     };
 
-int cc_get_ref_frame_flags(ccAv1_s *ccAv1,const YV12_BUFFER_CONFIG *ref_frames[INTER_REFS_PER_FRAME])
+static int cc_get_ref_frame_flags(ccAv1_s *ccAv1,const YV12_BUFFER_CONFIG *ref_frames[INTER_REFS_PER_FRAME])
 {
     int flags = 73;
     (void)ccAv1;
@@ -227,7 +238,7 @@ int cc_manage_refframes(ccAv1_s *ccAv1)
 
     return 0;
 }
-void cc_assign_frame_buffer_p(RefCntBuffer **lhs_ptr,
+static void cc_assign_frame_buffer_p(RefCntBuffer **lhs_ptr,
                                          RefCntBuffer *rhs_ptr) {
   RefCntBuffer *const old_ptr = *lhs_ptr;
   if (old_ptr != NULL) {
@@ -249,7 +260,7 @@ int cc_refresh_reference_frames(ccAv1_s *ccAv1)
     }
     return 0;
 }
-int cc_get_free_fb(ccAv1_s *ccAv1) {
+static int cc_get_free_fb(ccAv1_s *ccAv1) {
   RefCntBuffer *const frame_bufs = ccAv1->buffer_pool->frame_bufs;
   int i;
 
@@ -294,20 +305,18 @@ int cc_update_fb_of_context_type(ccAv1_s *ccAv1)
         ccAv1->fb_of_context_type[current_frame_ref_type] = cc_get_ref_frame_map_idx(ccAv1, GOLDEN_FRAME);
     }
 
-    if (1) {
-      // Refresh fb_of_context_type[]: see encoder.h for explanation
-      if (ccAv1->current_frame.frame_type  == KEY_FRAME) {
-        // All ref frames are refreshed, pick one that will live long enough
-        ccAv1->fb_of_context_type[current_frame_ref_type] = 0;
-      } else {
-        // If more than one frame is refreshed, it doesn't matter which one we
-        // pick so pick the first.  LST sometimes doesn't refresh any: this is ok
+    // Refresh fb_of_context_type[]: see encoder.h for explanation
+    if (ccAv1->current_frame.frame_type  == KEY_FRAME) {
+      // All ref frames are refreshed, pick one that will live long enough
+      ccAv1->fb_of_context_type[current_frame_ref_type] = 0;
+    } else {
+      // If more than one frame is refreshed, it doesn't matter which one we
+      // pick so pick the first.  LST sometimes doesn't refresh any: this is ok
 
-        for (int i = 0; i < REF_FRAMES; i++) {
-          if (ccAv1->current_frame.refresh_frame_flags & (1 << i)) {
-            ccAv1->fb_of_context_type[current_frame_ref_type] = i;
-            break;
-          }
+      for (int i = 0; i < REF_FRAMES; i++) {
+        if (ccAv1->current_frame.refresh_frame_flags & (1 << i)) {
+          ccAv1->fb_of_context_type[current_frame_ref_type] = i;
+          break;
         }
       }
     }
@@ -378,7 +387,7 @@ void cc_pick_filter_level(ccAv1_s *ccAv1)
 
     }
 }
-void cc_loop_filter_frame_init(ccAv1_s *ccAv1,int plane_start,int plane_end)
+static void cc_loop_filter_frame_init(ccAv1_s *ccAv1,int plane_start,int plane_end)
 {
     int filt_lvl[MAX_MB_PLANE], filt_lvl_r[MAX_MB_PLANE];
     int plane;
@@ -441,7 +450,7 @@ void cc_loop_filter_frame_init(ccAv1_s *ccAv1,int plane_start,int plane_end)
     }
 }
 
-void cc_filter_vert(ccAv1_s*ccAv1,uint8_t *dst, int dst_stride, AV1_DEBLOCKING_PARAMETERS *params)
+static void cc_filter_vert(ccAv1_s*ccAv1,uint8_t *dst, int dst_stride, AV1_DEBLOCKING_PARAMETERS *params)
 {
     const loop_filter_thresh *limits = params->lfthr;
     switch (params->filter_length) {
@@ -468,7 +477,7 @@ void cc_filter_vert(ccAv1_s*ccAv1,uint8_t *dst, int dst_stride, AV1_DEBLOCKING_P
       default: break;
     }
 }
-void cc_filter_horz(ccAv1_s*ccAv1,uint8_t *dst, int dst_stride, AV1_DEBLOCKING_PARAMETERS *params)
+static void cc_filter_horz(ccAv1_s*ccAv1,uint8_t *dst, int dst_stride, AV1_DEBLOCKING_PARAMETERS *params)
 {
     const loop_filter_thresh *limits = params->lfthr;
     switch (params->filter_length) {
@@ -706,7 +715,7 @@ static uint64_t cc_encode_calc_ssd(int block_x, int block_y, int block_size, ccA
     return sum;
 }
 
-int cc_compute_rd_mult_based_on_qindex(ccAv1_s *ccAv1)
+static int cc_compute_rd_mult_based_on_qindex(ccAv1_s *ccAv1)
 {
     const int q = av1_dc_quant_QTX(ccAv1->quant_params.base_qindex, 0, 8);
     int64_t rdmult = q * q;
@@ -721,7 +730,7 @@ int cc_compute_rd_mult_based_on_qindex(ccAv1_s *ccAv1)
     rdmult = (int64_t)((double)rdmult * def_rd_q_mult) * 20;
     return rdmult > 0 ? (int)AOMMIN(rdmult, INT_MAX) : 1;
 }
-void cc_copy_context(PARTITION_CONTEXT* dst_part,ENTROPY_CONTEXT* dst_entropy0,ENTROPY_CONTEXT* dst_entropy1,ENTROPY_CONTEXT* dst_entropy2,TXFM_CONTEXT* dst_txfm,PARTITION_CONTEXT* src_part,ENTROPY_CONTEXT *src_entropy0,ENTROPY_CONTEXT *src_entropy1,ENTROPY_CONTEXT *src_entropy2,TXFM_CONTEXT* src_txfm,int length)
+static void cc_copy_context(PARTITION_CONTEXT* dst_part,ENTROPY_CONTEXT* dst_entropy0,ENTROPY_CONTEXT* dst_entropy1,ENTROPY_CONTEXT* dst_entropy2,TXFM_CONTEXT* dst_txfm,PARTITION_CONTEXT* src_part,ENTROPY_CONTEXT *src_entropy0,ENTROPY_CONTEXT *src_entropy1,ENTROPY_CONTEXT *src_entropy2,TXFM_CONTEXT* src_txfm,int length)
 {
     memcpy(dst_part,src_part,sizeof(PARTITION_CONTEXT)*length);
     memcpy(dst_entropy0,src_entropy0,sizeof(ENTROPY_CONTEXT)*length);
@@ -886,7 +895,7 @@ static uint64_t cc_trial_block_ssd(int bx, int by, int bs, ccAv1_s *ccAv1, int l
     return (uint64_t)((double)aom_sse(src, st, rec, rst, bs, bs) * 2.0);
 }
 
-int try_encode_for_partition_search(
+static int try_encode_for_partition_search(
 int block_x,
 int block_y,
 int block_size,

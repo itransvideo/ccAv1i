@@ -129,7 +129,7 @@ fail:
 
 int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_size, ccav1_packet *pkt) {
     if (e == NULL || e->cc == NULL || yuv_i420 == NULL || pkt == NULL || yuv_size < e->yuv_size) {
-        return -1;
+        return CCAV1_ERR_INVALID_ARG;
     }
     memcpy(e->yuv_buf, yuv_i420, e->yuv_size);
 
@@ -218,10 +218,9 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
 
     cc_write_frame_header(enc_handle, &pack_bs_params, tile_data_curr, &frameHeadLength);
 
-    err = setCurFrame(ucp_yuv_frame, enc_handle);
-    if (err) return -1;
+    setCurFrame(ucp_yuv_frame, enc_handle);
     err = cc_encode_frame(enc_handle, pack_bs_params.dst);
-    if (err) return -1;
+    if (err) return CCAV1_ERR_ENCODE;
 
     size_t length_field_size =
         av1_obu_memmove(sequenceHeadLength + 1, pack_bs_params.curr_tg_hdr_size + enc_handle->w->pos - 1, dst);
@@ -255,18 +254,18 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
     }
     e->counter++;
     enc_handle->total_frame_counter++;
-    return 0;
+    return CCAV1_OK;
 }
 
 int ccav1_get_recon_plane(const ccav1_encoder *enc, int plane,
                           const uint8_t **data, int *stride, int *width, int *height) {
-    if (enc == NULL || enc->cc == NULL || plane < 0 || plane > 2) return -1;
-    if (enc->cc->pRecon_frame == NULL) return -1;
+    if (enc == NULL || enc->cc == NULL || plane < 0 || plane > 2) return CCAV1_ERR_INVALID_ARG;
+    if (enc->cc->pRecon_frame == NULL) return CCAV1_ERR_INVALID_ARG;
     if (data) *data = enc->cc->pRecon_frame->frame[plane];
     if (stride) *stride = enc->cc->pRecon_frame->stride[plane];
     if (width) *width = enc->cc->pRecon_frame->width[plane];
     if (height) *height = enc->cc->pRecon_frame->height[plane];
-    return 0;
+    return CCAV1_OK;
 }
 
 void ccav1_encoder_destroy(ccav1_encoder *enc) {

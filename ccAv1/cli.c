@@ -9,6 +9,8 @@
 #include "common/args_helper.h"
 #include "common/ivfenc.h"
 
+static void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv);
+
 static const struct arg_def cc_arg_width = ARG_DEF("w", "width", 1, "Frame width");
 static const struct arg_def cc_arg_height = ARG_DEF("h", "height", 1, "Frame height");
 static const struct arg_def cc_arg_bitrate = ARG_DEF(NULL, "target-bitrate", 1, "Bitrate (kbps)");
@@ -22,7 +24,7 @@ static const struct arg_def cc_arg_recon = ARG_DEF(NULL, "recon", 1, "Optional o
 static const struct arg_def cc_arg_preset = ARG_DEF(NULL, "preset", 1, "Preset tier: fast (fastest), default (balanced middle tier, used when omitted), slow (highest compression)");
 static const struct arg_def cc_arg_fast = ARG_DEF(NULL, "fast", 1, "Legacy numeric preset alias (0=slow, 1=fast, 2=default); prefer --preset=fast|slow|default");
 
-void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
+static void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
 {
     char **argi, **argj;
     struct arg arg;

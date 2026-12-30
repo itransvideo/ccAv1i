@@ -32,6 +32,12 @@ typedef struct ccav1_config {
     int target_bitrate_kbps; /* used when rate_mode == CCAV1_RATE_CBR: positive kbps */
 } ccav1_config;
 
+typedef enum ccav1_status {
+    CCAV1_OK = 0,               /* success */
+    CCAV1_ERR_INVALID_ARG = -1, /* invalid argument or invalid handle state */
+    CCAV1_ERR_ENCODE = -2       /* internal frame encoding failure */
+} ccav1_status;
+
 /* Opaque encoder handle. Each handle owns its own state and is independent of other handles. */
 typedef struct ccav1_encoder ccav1_encoder;
 
@@ -50,11 +56,11 @@ ccav1_encoder *ccav1_encoder_create(const ccav1_config *cfg, char *errbuf, size_
 
 /*
  * Encode one frame of 8-bit 4:2:0 YUV (yuv_size >= width * height * 3 / 2).
- * Returns 0 on success, -1 on error. Reconstructed YUV is available via ccav1_get_recon_plane().
+ * Returns CCAV1_OK (0) on success, CCAV1_ERR_INVALID_ARG (-1) on invalid arguments, or CCAV1_ERR_ENCODE (-2) on internal encode failure.
  */
 int ccav1_encode_frame(ccav1_encoder *enc, const uint8_t *yuv_i420, size_t yuv_size, ccav1_packet *pkt);
 
-/* Query plane pointers/strides/dimensions of the reconstructed frame just encoded (plane 0=Y, 1=U, 2=V). */
+/* Returns CCAV1_OK (0) on success or CCAV1_ERR_INVALID_ARG (-1) on invalid handle/plane. */
 int ccav1_get_recon_plane(const ccav1_encoder *enc, int plane,
                           const uint8_t **data, int *stride, int *width, int *height);
 

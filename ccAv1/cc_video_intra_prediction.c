@@ -1,3 +1,4 @@
+#include "cc_video_intra_prediction.h"
 //
 //  cc_video_intra_prediction.h
 //  aom

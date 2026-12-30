@@ -12,6 +12,19 @@
 #include "av1/common/av1_common_int.h"
 #include "cc_libaom_decls.h"
 
+static int cc_av1_get_pred_context_single_ref_p1(const ccAv1_s *ccAv1);
+
+static int cc_av1_get_pred_context_single_ref_p4(const ccAv1_s *ccAv1);
+static int cc_av1_get_pred_context_single_ref_p3(const ccAv1_s *ccAv1);
+static int cc_get_pred_context_last_or_last2(const ccAv1_s *ccAv1);
+static void cc_write_palette_colors_uv(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
+static void cc_write_palette_colors_y(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
+static int cc_get_palette_cache(ccAv1_s *ccAv1, int block_x,int block_y,int block_size, int plane, uint16_t *cache);
+static int cc_get_palette_mode_ctx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
+static int cc_get_intra_inter_context(ccAv1_s *ccAv1,int block_x, int block_y);
+static int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x, int block_y);
+static int cc_get_skip_txfm_context(const ccAv1_s *ccAv1,int block_x, int block_y);
+
 
 
 
@@ -70,7 +83,7 @@ int cc_updata_partition_context(const ccAv1_s *ccAv1, int mi_row,
     return 0;
 }
 
-int cc_get_skip_txfm_context(const ccAv1_s *ccAv1,int block_x,
+static int cc_get_skip_txfm_context(const ccAv1_s *ccAv1,int block_x,
                                            int block_y)
 {
   int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
@@ -397,7 +410,7 @@ void cc_cost_coeffs_txb_direct(ccAv1_s *ccAv1, const tran_low_t *tcoeff, int eob
 #undef CC_TXB_ONE_COST
   *rate_acc = acc;
 }
-int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x,
+static int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x,
                            int block_y) {
     int has_above =0,above=0;
     int has_left =0,left=0;
@@ -441,7 +454,7 @@ int cc_get_tx_size_context(ccAv1_s *ccAv1,int block_x,
   else
     return 0;
 }
-int cc_get_intra_inter_context(ccAv1_s *ccAv1,int block_x,
+static int cc_get_intra_inter_context(ccAv1_s *ccAv1,int block_x,
                                int block_y) {
     int has_above = 0;
     int has_left = 0;
@@ -553,7 +566,7 @@ void cc_write_filter_intra_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int
 
     }
 }
-int cc_get_palette_mode_ctx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size) {
+static int cc_get_palette_mode_ctx(ccAv1_s *ccAv1, int block_x,int block_y,int block_size) {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO * above_mi = NULL;
     MB_MODE_INFO * left_mi = NULL;
@@ -566,7 +579,7 @@ int cc_get_palette_mode_ctx(ccAv1_s *ccAv1, int block_x,int block_y,int block_si
     if (left_mi) ctx += (left_mi->palette_mode_info.palette_size[0] > 0);
     return ctx;
 }
-int cc_get_palette_cache(ccAv1_s *ccAv1, int block_x,int block_y,int block_size, int plane,
+static int cc_get_palette_cache(ccAv1_s *ccAv1, int block_x,int block_y,int block_size, int plane,
                           uint16_t *cache) {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO * above_mi = NULL;
@@ -613,7 +626,7 @@ int cc_get_palette_cache(ccAv1_s *ccAv1, int block_x,int block_y,int block_size,
   assert(n <= 2 * PALETTE_MAX_SIZE);
   return n;
 }
-void cc_write_palette_colors_y(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
+static void cc_write_palette_colors_y(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
 {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
@@ -636,7 +649,7 @@ void cc_write_palette_colors_y(ccAv1_s *ccAv1, int block_x,int block_y,int block
     assert(n_in_cache + n_out_cache == n);
     delta_encode_palette_colors(out_cache_colors, n_out_cache, 8, 1, ccAv1->w);
 }
-void cc_write_palette_colors_uv(ccAv1_s *ccAv1, int block_x,int block_y,int block_size) {
+static void cc_write_palette_colors_uv(ccAv1_s *ccAv1, int block_x,int block_y,int block_size) {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
     PALETTE_MODE_INFO *const pmi = &mbmi->palette_mode_info;
@@ -823,7 +836,7 @@ void cc_write_partition(ccAv1_s *ccAv1, PARTITION_TYPE p, int block_x, int block
 #define WRITE_REF_BIT(bname, pname) \
   aom_write_symbol(ccAv1->w, bname, cc_av1_get_pred_cdf_##pname(ccAv1), 2)
 
-int cc_av1_get_pred_context_single_ref_p1(const ccAv1_s *ccAv1) {
+static int cc_av1_get_pred_context_single_ref_p1(const ccAv1_s *ccAv1) {
   const uint8_t *const ref_counts = &ccAv1->neighbors_ref_counts[0];
 
   // Count of forward reference frames
@@ -855,7 +868,7 @@ static int cc_get_pred_context_ll2_or_l3gld(const ccAv1_s *ccAv1) {
   assert(pred_context >= 0 && pred_context < REF_CONTEXTS);
   return pred_context;
 }
-int cc_get_pred_context_last_or_last2(const ccAv1_s *ccAv1) {
+static int cc_get_pred_context_last_or_last2(const ccAv1_s *ccAv1) {
   const uint8_t *const ref_counts = &ccAv1->neighbors_ref_counts[0];
 
   // Count of LAST
@@ -869,10 +882,10 @@ int cc_get_pred_context_last_or_last2(const ccAv1_s *ccAv1) {
   assert(pred_context >= 0 && pred_context < REF_CONTEXTS);
   return pred_context;
 }
-int cc_av1_get_pred_context_single_ref_p3(const ccAv1_s *ccAv1) {
+static int cc_av1_get_pred_context_single_ref_p3(const ccAv1_s *ccAv1) {
   return cc_get_pred_context_ll2_or_l3gld(ccAv1);
 }
-int cc_av1_get_pred_context_single_ref_p4(const ccAv1_s *ccAv1) {
+static int cc_av1_get_pred_context_single_ref_p4(const ccAv1_s *ccAv1) {
   return cc_get_pred_context_last_or_last2(ccAv1);
 }
 

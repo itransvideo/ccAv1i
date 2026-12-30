@@ -20,6 +20,18 @@
 #include "config/aom_dsp_rtcd.h"
 #include "cc_libaom_decls.h"
 
+static void cc_write_intra_prediction_modes_inter(ccAv1_s *ccAv1, int block_x, int block_y, int block_size);
+
+static int findPredictMode( ccAv1_s *ccAv1, int block_x, int block_y, int block_size, MV *mv, PREDICTION_MODE *pmbmi_mode, int8_t *pskip_txfm, int8_t *ref_mv_idx, ccAv1_frame_s *ref_img, const MV *seed_mv );
+static int cc_get_mv_rate(ccAv1_s *ccAv1,MV mv);
+static void cc_clear_mv_ref(ccAv1_s *ccAv1);
+static void cc_av1_encode_mv(ccAv1_s *ccAv1,int block_x,int block_y,int block_size,MV *ref);
+static void cc_write_drl_idx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size);
+static void cc_update_txfm_context(ccAv1_s *ccAv1,int block_x,int block_y);
+static int cc_get_ref_mode_ctx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size);
+static void cc_clamp_mv_ref(MV *mv, ccAv1_s *ccAv1,int block_x,int block_y,int block_size);
+static void cc_add_ref_mv_candidate( const MB_MODE_INFO *const candidate, const MV_REFERENCE_FRAME rf, uint8_t *refmv_count, int *ref_match_count, uint8_t *newmv_count, CANDIDATE_MV *ref_mv_stack, uint16_t *ref_mv_weight, uint16_t weight);
+
 
 
 static INLINE TX_TYPE cc_inter_uv_tx_type(TX_SIZE uv_tx, TX_TYPE luma_tt, bool reduced_tx_set) {
@@ -43,7 +55,7 @@ static INLINE TX_TYPE cc_inter_uv_tx_type(TX_SIZE uv_tx, TX_TYPE luma_tt, bool r
 
 #define CLIP(x, lo, hi) ((x) < (lo) ? (lo) : (x) > (hi) ? (hi) : (x))
 
-void cc_write_intra_prediction_modes_inter(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
+static void cc_write_intra_prediction_modes_inter(ccAv1_s *ccAv1, int block_x,int block_y,int block_size)
 {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO * mbmi = ccAv1->mi_grid_base[p4x4];
@@ -110,7 +122,7 @@ void cc_write_intra_prediction_modes_inter(ccAv1_s *ccAv1, int block_x,int block
 //  }
 //}
 
-void cc_add_ref_mv_candidate(
+static void cc_add_ref_mv_candidate(
     const MB_MODE_INFO *const candidate, const MV_REFERENCE_FRAME rf,
     uint8_t *refmv_count, int *ref_match_count, uint8_t *newmv_count,
     CANDIDATE_MV *ref_mv_stack, uint16_t *ref_mv_weight,
@@ -143,7 +155,7 @@ void cc_add_ref_mv_candidate(
     }
   }
 }
-void cc_clamp_mv_ref(MV *mv, ccAv1_s *ccAv1,int block_x,int block_y,int block_size) {
+static void cc_clamp_mv_ref(MV *mv, ccAv1_s *ccAv1,int block_x,int block_y,int block_size) {
   const SubpelMvLimits mv_limits = {
     -block_x*8 - GET_MV_SUBPEL(block_size) - MV_BORDER,
     (ccAv1->width-block_x-block_size)*8 + GET_MV_SUBPEL(block_size) + MV_BORDER,
@@ -153,7 +165,7 @@ void cc_clamp_mv_ref(MV *mv, ccAv1_s *ccAv1,int block_x,int block_y,int block_si
   clamp_mv(mv, &mv_limits);
 }
 
-int cc_get_ref_mode_ctx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
+static int cc_get_ref_mode_ctx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
 {
     int mode_context[MODE_CTX_REF_FRAMES],col_match_count = 0,row_match_count=0;
     int row_start = -8,col_start = -8;
@@ -365,7 +377,7 @@ int cc_get_ref_mode_ctx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
     return mode_context[ref_frame];
 }
 
-void cc_update_txfm_context(ccAv1_s *ccAv1,int block_x,int block_y)
+static void cc_update_txfm_context(ccAv1_s *ccAv1,int block_x,int block_y)
 {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
@@ -379,7 +391,7 @@ void cc_update_txfm_context(ccAv1_s *ccAv1,int block_x,int block_y)
         memset(&ccAv1->above_contexts.txfm[0][(block_x>>2)],max_tx_wide,max_tx_wide>>2);
     }
 }
-void cc_write_drl_idx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
+static void cc_write_drl_idx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
 {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
@@ -412,7 +424,7 @@ void cc_write_drl_idx(ccAv1_s *ccAv1,int block_x,int block_y,int block_size)
     }
 }
 
-void cc_av1_encode_mv(ccAv1_s *ccAv1,int block_x,int block_y,int block_size,MV *ref)
+static void cc_av1_encode_mv(ccAv1_s *ccAv1,int block_x,int block_y,int block_size,MV *ref)
 {
     int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
     MB_MODE_INFO *mbmi = ccAv1->mi_grid_base[p4x4];
@@ -429,13 +441,13 @@ void cc_av1_encode_mv(ccAv1_s *ccAv1,int block_x,int block_y,int block_size,MV *
     if (mv_joint_horizontal(j))
       encode_mv_component(ccAv1->w, diff.col, &mvctx->comps[1], usehp);
 }
-void cc_clear_mv_ref(ccAv1_s *ccAv1)
+static void cc_clear_mv_ref(ccAv1_s *ccAv1)
 {
     ccAv1->refmv_count=0;
     memset(ccAv1->ref_mv_weight,0,sizeof(uint16_t)*MAX_REF_MV_STACK_SIZE);
     memset(ccAv1->ref_mv_stack,0,sizeof(CANDIDATE_MV)*MAX_REF_MV_STACK_SIZE);
 }
-int cc_get_mv_rate(ccAv1_s *ccAv1,MV mv)
+static int cc_get_mv_rate(ccAv1_s *ccAv1,MV mv)
 {
     int rate = 8;
 
@@ -488,7 +500,7 @@ static uint64_t cc_subpel_y_ssd(ccAv1_s *ccAv1, int block_x, int block_y,
 
 
 
-int findPredictMode(
+static int findPredictMode(
     ccAv1_s *ccAv1,
     int block_x,
     int block_y,

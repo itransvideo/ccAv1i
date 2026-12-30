@@ -20,6 +20,17 @@
 #include "cc_bitrate_control.h"
 #include "cc_libaom_decls.h"
 
+static void ccav1_loop_filter_init(ccAv1_s *pccAv1);
+
+static void cc_init_seq_coding_tools(ccAv1_s *pccAv1);
+
+static void cc_clear_context(ccAv1_s* pccAv1);
+static int cc_encode_create_frame( ccAv1_frame_s **pframe, int width, int height, int padding );
+static void cc_av1_default_coef_probs(ccAv1_s *ccAv1);
+static void cc_zero_left_context(ccAv1_s *ccAv1);
+static void cc_zero_above_context(ccAv1_s *ccAv1, int mi_col_start, int mi_col_end, const int tile_row);
+static int cc_encode_SB(int block_x, int block_y, int block_size, ccAv1_s *ccAv1);
+
 
 
 
@@ -51,7 +62,7 @@ BLOCK_SIZE getBsize(int block_size)
     return bsize;
 }
 
-int cc_encode_SB(int block_x, int block_y, int block_size, ccAv1_s *ccAv1)
+static int cc_encode_SB(int block_x, int block_y, int block_size, ccAv1_s *ccAv1)
 {
     const int mi_row = block_y >> 2;
     const int mi_col = block_x >> 2;
@@ -86,7 +97,7 @@ int cc_encode_SB(int block_x, int block_y, int block_size, ccAv1_s *ccAv1)
     return 0;
 }
 
-void cc_zero_above_context(ccAv1_s *ccAv1,
+static void cc_zero_above_context(ccAv1_s *ccAv1,
                           int mi_col_start, int mi_col_end,
                           const int tile_row) {
   const SequenceHeader *const seq_params =&(ccAv1->seq_params);
@@ -120,14 +131,14 @@ void cc_zero_above_context(ccAv1_s *ccAv1,
   memset(above_contexts->txfm[tile_row] + mi_col_start,
          tx_size_wide[TX_SIZES_LARGEST], aligned_width * sizeof(TXFM_CONTEXT));
 }
- void cc_zero_left_context(ccAv1_s *ccAv1) {
+ static void cc_zero_left_context(ccAv1_s *ccAv1) {
   av1_zero(ccAv1->left_entropy_context);
   av1_zero(ccAv1->left_partition_context);
 
   memset(ccAv1->left_txfm_context_buffer, tx_size_high[TX_SIZES_LARGEST],
          sizeof(ccAv1->left_txfm_context_buffer));
 }
-void cc_av1_default_coef_probs(ccAv1_s *ccAv1) {
+static void cc_av1_default_coef_probs(ccAv1_s *ccAv1) {
   const int index = get_q_ctx(ccAv1->quant_params.base_qindex);
 #if CONFIG_ENTROPY_STATS
   cm->coef_cdf_category = index;
@@ -270,7 +281,7 @@ int cc_encode_frame(
     return err;
 }
 
-int cc_encode_create_frame(
+static int cc_encode_create_frame(
     ccAv1_frame_s **pframe,
     int width,
     int height,
@@ -295,7 +306,7 @@ int cc_encode_create_frame(
     }
     return 0;
 }
-void cc_clear_context(ccAv1_s* pccAv1)
+static void cc_clear_context(ccAv1_s* pccAv1)
 {
     CoeffBufferPool *coeff_buf_pool = &pccAv1->coeff_buffer_pool;
     const int num_sb_rows = CEIL_POWER_OF_TWO(pccAv1->width, 6);
@@ -441,7 +452,7 @@ static void cc_set_bitstream_level_tier(SequenceHeader *const seq_params, int wi
 }
 #define DEFAULT_EXPLICIT_ORDER_HINT_BITS 7
 
-void cc_init_seq_coding_tools(ccAv1_s *pccAv1) {
+static void cc_init_seq_coding_tools(ccAv1_s *pccAv1) {
   SequenceHeader *seq = &pccAv1->seq_params;
 
     seq->sb_size=BLOCK_64X64;
@@ -523,7 +534,7 @@ void cc_init_seq_coding_tools(ccAv1_s *pccAv1) {
 //    }
   }
 }
-void ccav1_loop_filter_init(ccAv1_s *pccAv1)
+static void ccav1_loop_filter_init(ccAv1_s *pccAv1)
 {
     loop_filter_info_n *lfi = &pccAv1->lf_info;
     struct loopfilter *lf = &pccAv1->lf;
@@ -678,23 +689,20 @@ void cc_encode_free(ccAv1_s *ccAv1)
     aom_free(ccAv1);
 }
 
-int setCurFrame(
+void setCurFrame(
     unsigned char *ucp_yuv_frame,
     ccAv1_s * enc_handle
 )
 {
-    int err =0;
     unsigned char *pC = ucp_yuv_frame;
-    
+
     for(int i=0;i<3;i++){
         memcpy(enc_handle->pLast_frame->pYUV[i],enc_handle->pCur_frame->pYUV[i],enc_handle->pCur_frame->width[i]*enc_handle->pCur_frame->height[i]);
-        
+
         memcpy(enc_handle->pCur_frame->pYUV[i],pC, enc_handle->pCur_frame->width[i]*enc_handle->pCur_frame->height[i]);
         pC+=enc_handle->pCur_frame->width[i]*enc_handle->pCur_frame->height[i];
 
     }
-
-    return err;
 }
 
 
