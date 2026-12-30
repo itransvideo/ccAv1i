@@ -1618,24 +1618,6 @@ static AOM_INLINE void write_modes_sb(
   if (mi_row >= mi_params->mi_rows || mi_col >= mi_params->mi_cols) return;
 
 #if !CONFIG_REALTIME_ONLY
-#if 0
-  const int num_planes = av1_num_planes(cm);
-  for (int plane = 0; plane < num_planes; ++plane) {
-    int rcol0, rcol1, rrow0, rrow1;
-    if (av1_loop_restoration_corners_in_sb(cm, plane, mi_row, mi_col, bsize,
-                                           &rcol0, &rcol1, &rrow0, &rrow1)) {
-      const int rstride = cm->rst_info[plane].horz_units_per_tile;
-      for (int rrow = rrow0; rrow < rrow1; ++rrow) {
-        for (int rcol = rcol0; rcol < rcol1; ++rcol) {
-          const int runit_idx = rcol + rrow * rstride;
-          const RestorationUnitInfo *rui =
-              &cm->rst_info[plane].unit_info[runit_idx];
-          loop_restoration_write_sb_coeffs(cm, xd, rui, w, plane, td->counts);
-        }
-      }
-    }
-  }
-#endif
 #endif
 
   write_partition(cm, xd, hbs, mi_row, mi_col, partition, bsize, w);
@@ -2106,42 +2088,6 @@ static AOM_INLINE void encode_quantization(
 
 static AOM_INLINE void encode_segmentation(AV1_COMMON *cm,
                                            struct aom_write_bit_buffer *wb) {
-#if 0
-  int i, j;
-  struct segmentation *seg = &cm->seg;
-
-  aom_wb_write_bit(wb, seg->enabled);
-  if (!seg->enabled) return;
-
-  // Write update flags
-  if (cm->features.primary_ref_frame != PRIMARY_REF_NONE) {
-    aom_wb_write_bit(wb, seg->update_map);
-    if (seg->update_map) aom_wb_write_bit(wb, seg->temporal_update);
-    aom_wb_write_bit(wb, seg->update_data);
-  }
-
-  // Segmentation data
-  if (seg->update_data) {
-    for (i = 0; i < MAX_SEGMENTS; i++) {
-      for (j = 0; j < SEG_LVL_MAX; j++) {
-        const int active = segfeature_active(seg, i, j);
-        aom_wb_write_bit(wb, active);
-        if (active) {
-          const int data_max = av1_seg_feature_data_max(j);
-          const int data_min = -data_max;
-          const int ubits = get_unsigned_bits(data_max);
-          const int data = clamp(get_segdata(seg, i, j), data_min, data_max);
-
-          if (av1_is_segfeature_signed(j)) {
-            aom_wb_write_inv_signed_literal(wb, data, ubits);
-          } else {
-            aom_wb_write_literal(wb, data, ubits);
-          }
-        }
-      }
-    }
-  }
-#endif
 }
 
 void write_frame_interp_filter(
@@ -2850,17 +2796,6 @@ static int check_frame_refs_short_signaling(AV1_COMMON *const cm,
     }
   }
 
-#if 0   // For debug
-  printf("\nFrame=%d: \n", cm->current_frame.frame_number);
-  printf("***frame_refs_short_signaling=%d\n", frame_refs_short_signaling);
-  for (int ref_frame = LAST_FRAME; ref_frame <= ALTREF_FRAME; ++ref_frame) {
-    printf("enc_ref(map_idx=%d)=%d, vs. "
-        "dec_ref(map_idx=%d)=%d\n",
-        get_ref_frame_map_idx(cm, ref_frame), ref_frame,
-        cm->remapped_ref_idx[ref_frame - LAST_FRAME],
-        ref_frame);
-  }
-#endif  // 0
 
   return frame_refs_short_signaling;
 }
@@ -3507,32 +3442,6 @@ typedef struct {
 static uint32_t init_large_scale_tile_obu_header(
     AV1_COMP *const cpi, uint8_t **data, struct aom_write_bit_buffer *saved_wb,
     LargeTileFrameOBU *lst_obu) {
-#if 0
-  AV1LevelParams *const level_params = &cpi->ppi->level_params;
-  CurrentFrame *const current_frame = &cpi->common.current_frame;
-  // For large_scale_tile case, we always have only one tile group, so it can
-  // be written as an OBU_FRAME.
-  const OBU_TYPE obu_type = OBU_FRAME;
-  lst_obu->tg_hdr_size = av1_write_obu_header(
-      level_params, &cpi->frame_header_count, obu_type, 0, *data);
-  *data += lst_obu->tg_hdr_size;
-
-  const uint32_t frame_header_size =
-      write_frame_header_obu(cpi, &cpi->td.mb.e_mbd, saved_wb, *data, 0);
-  *data += frame_header_size;
-  lst_obu->frame_header_size = frame_header_size;
-  // (yunqing) This test ensures the correctness of large scale tile coding.
-  if (cpi->oxcf.tile_cfg.enable_ext_tile_debug) {
-    char fn[20] = "./fh";
-    fn[4] = current_frame->frame_number / 100 + '0';
-    fn[5] = (current_frame->frame_number % 100) / 10 + '0';
-    fn[6] = (current_frame->frame_number % 10) + '0';
-    fn[7] = '\0';
-    av1_print_uncompressed_frame_header(*data - frame_header_size,
-                                        frame_header_size, fn);
-  }
-  return frame_header_size;
-#endif
     return 0;
 }
 
@@ -3581,94 +3490,6 @@ static void write_large_scale_tile_obu(
     AV1_COMP *const cpi, uint8_t *const dst, LargeTileFrameOBU *const lst_obu,
     int *const largest_tile_id, uint32_t *total_size, const int have_tiles,
     unsigned int *const max_tile_size, unsigned int *const max_tile_col_size) {
-#if 0
-  AV1_COMMON *const cm = &cpi->common;
-  const CommonTileParams *const tiles = &cm->tiles;
-
-  TileBufferEnc tile_buffers[MAX_TILE_ROWS][MAX_TILE_COLS];
-  const int tile_cols = tiles->cols;
-  const int tile_rows = tiles->rows;
-  unsigned int tile_size = 0;
-
-  av1_reset_pack_bs_thread_data(&cpi->td);
-  for (int tile_col = 0; tile_col < tile_cols; tile_col++) {
-    TileInfo tile_info;
-    const int is_last_col = (tile_col == tile_cols - 1);
-    const uint32_t col_offset = *total_size;
-
-    av1_tile_set_col(&tile_info, cm, tile_col);
-
-    // The last column does not have a column header
-    if (!is_last_col) *total_size += 4;
-
-    for (int tile_row = 0; tile_row < tile_rows; tile_row++) {
-      TileBufferEnc *const buf = &tile_buffers[tile_row][tile_col];
-      const int data_offset = have_tiles ? 4 : 0;
-      const int tile_idx = tile_row * tile_cols + tile_col;
-      TileDataEnc *this_tile = &cpi->tile_data[tile_idx];
-      av1_tile_set_row(&tile_info, cm, tile_row);
-      aom_writer mode_bc;
-
-      buf->data = dst + *total_size + lst_obu->tg_hdr_size;
-
-      // Is CONFIG_EXT_TILE = 1, every tile in the row has a header,
-      // even for the last one, unless no tiling is used at all.
-      *total_size += data_offset;
-      cpi->td.mb.e_mbd.tile_ctx = &this_tile->tctx;
-      mode_bc.allow_update_cdf = !tiles->large_scale;
-      mode_bc.allow_update_cdf =
-          mode_bc.allow_update_cdf && !cm->features.disable_cdf_update;
-      aom_start_encode(&mode_bc, buf->data + data_offset);
-      write_modes(cpi, &cpi->td, &tile_info, &mode_bc, tile_row, tile_col);
-      aom_stop_encode(&mode_bc);
-      tile_size = mode_bc.pos;
-      buf->size = tile_size;
-
-      // Record the maximum tile size we see, so we can compact headers later.
-      if (tile_size > *max_tile_size) {
-        *max_tile_size = tile_size;
-        *largest_tile_id = tile_cols * tile_row + tile_col;
-      }
-
-      if (have_tiles) {
-        // tile header: size of this tile, or copy offset
-        uint32_t tile_header = tile_size - AV1_MIN_TILE_SIZE_BYTES;
-        const int tile_copy_mode =
-            ((AOMMAX(tiles->width, tiles->height) << MI_SIZE_LOG2) <= 256) ? 1
-                                                                           : 0;
-
-        // If tile_copy_mode = 1, check if this tile is a copy tile.
-        // Very low chances to have copy tiles on the key frames, so don't
-        // search on key frames to reduce unnecessary search.
-        if (cm->current_frame.frame_type != KEY_FRAME && tile_copy_mode) {
-          const int identical_tile_offset =
-              find_identical_tile(tile_row, tile_col, tile_buffers);
-
-          // Indicate a copy-tile by setting the most significant bit.
-          // The row-offset to copy from is stored in the highest byte.
-          // remux_tiles will move these around later
-          if (identical_tile_offset > 0) {
-            tile_size = 0;
-            tile_header = identical_tile_offset | 0x80;
-            tile_header <<= 24;
-          }
-        }
-
-        mem_put_le32(buf->data, (MEM_VALUE_T)tile_header);
-      }
-
-      *total_size += tile_size;
-    }
-    if (!is_last_col) {
-      uint32_t col_size = *total_size - col_offset - 4;
-      mem_put_le32(dst + col_offset + lst_obu->tg_hdr_size, col_size);
-
-      // Record the maximum tile column size we see.
-      *max_tile_col_size = AOMMAX(*max_tile_col_size, col_size);
-    }
-  }
-  av1_accumulate_pack_bs_thread_data(cpi, &cpi->td);
-#endif
 }
 
 // Packs information in the obu header for large scale tiles.
@@ -4035,11 +3856,6 @@ static INLINE uint32_t pack_tiles_in_tg_obus(
       cpi->mt_info.pack_bs_mt_enabled);
 
   if (num_workers > 1) {
-#if 0
-    av1_write_tile_obu_mt(cpi, dst, &total_size, saved_wb, obu_extension_header,
-                          fh_info, largest_tile_id, &max_tile_size,
-                          &obu_header_size, &tile_data_start, num_workers);
-#endif
   } else {
     write_tile_obu(cpi, dst, &total_size, saved_wb, obu_extension_header,
                    fh_info, largest_tile_id, &max_tile_size, &obu_header_size,

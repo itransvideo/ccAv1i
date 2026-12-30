@@ -60,8 +60,3 @@
     } },
 };
 
-void av1_init_mv_probs(AV1_COMMON *cm) {
-  // NB: this sets CDFs too
-  cm->fc->nmvc = default_nmv_context;
-  cm->fc->ndvc = default_nmv_context;
-}

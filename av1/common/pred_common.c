@@ -143,75 +143,6 @@ int av1_get_intra_inter_context(const MACROBLOCKD *xd) {
 #define IS_BACKWARD_REF_FRAME(ref_frame) CHECK_BACKWARD_REFS(ref_frame)
 
 
-int av1_get_comp_reference_type_context(const MACROBLOCKD *xd) {
-  int pred_context;
-  const MB_MODE_INFO *const above_mbmi = xd->above_mbmi;
-  const MB_MODE_INFO *const left_mbmi = xd->left_mbmi;
-  const int above_in_image = xd->up_available;
-  const int left_in_image = xd->left_available;
-
-  if (above_in_image && left_in_image) {  // both edges available
-    const int above_intra = !is_inter_block(above_mbmi);
-    const int left_intra = !is_inter_block(left_mbmi);
-
-    if (above_intra && left_intra) {  // intra/intra
-      pred_context = 2;
-    } else if (above_intra || left_intra) {  // intra/inter
-      const MB_MODE_INFO *inter_mbmi = above_intra ? left_mbmi : above_mbmi;
-
-      if (!has_second_ref(inter_mbmi))  // single pred
-        pred_context = 2;
-      else  // comp pred
-        pred_context = 1 + 2 * has_uni_comp_refs(inter_mbmi);
-    } else {  // inter/inter
-      const int a_sg = !has_second_ref(above_mbmi);
-      const int l_sg = !has_second_ref(left_mbmi);
-      const MV_REFERENCE_FRAME frfa = above_mbmi->ref_frame[0];
-      const MV_REFERENCE_FRAME frfl = left_mbmi->ref_frame[0];
-
-      if (a_sg && l_sg) {  // single/single
-        pred_context = 1 + 2 * (!(IS_BACKWARD_REF_FRAME(frfa) ^
-                                  IS_BACKWARD_REF_FRAME(frfl)));
-      } else if (l_sg || a_sg) {  // single/comp
-        const int uni_rfc =
-            a_sg ? has_uni_comp_refs(left_mbmi) : has_uni_comp_refs(above_mbmi);
-
-        if (!uni_rfc)  // comp bidir
-          pred_context = 1;
-        else  // comp unidir
-          pred_context = 3 + (!(IS_BACKWARD_REF_FRAME(frfa) ^
-                                IS_BACKWARD_REF_FRAME(frfl)));
-      } else {  // comp/comp
-        const int a_uni_rfc = has_uni_comp_refs(above_mbmi);
-        const int l_uni_rfc = has_uni_comp_refs(left_mbmi);
-
-        if (!a_uni_rfc && !l_uni_rfc)  // bidir/bidir
-          pred_context = 0;
-        else if (!a_uni_rfc || !l_uni_rfc)  // unidir/bidir
-          pred_context = 2;
-        else  // unidir/unidir
-          pred_context =
-              3 + (!((frfa == BWDREF_FRAME) ^ (frfl == BWDREF_FRAME)));
-      }
-    }
-  } else if (above_in_image || left_in_image) {  // one edge available
-    const MB_MODE_INFO *edge_mbmi = above_in_image ? above_mbmi : left_mbmi;
-
-    if (!is_inter_block(edge_mbmi)) {  // intra
-      pred_context = 2;
-    } else {                           // inter
-      if (!has_second_ref(edge_mbmi))  // single pred
-        pred_context = 2;
-      else  // comp pred
-        pred_context = 4 * has_uni_comp_refs(edge_mbmi);
-    }
-  } else {  // no edges available
-    pred_context = 2;
-  }
-
-  assert(pred_context >= 0 && pred_context < COMP_REF_TYPE_CONTEXTS);
-  return pred_context;
-}
 
 // Returns a context number for the given MB prediction signal
 //
@@ -221,22 +152,6 @@ int av1_get_comp_reference_type_context(const MACROBLOCKD *xd) {
 //
 // 3 contexts: Voting is used to compare the count of forward references with
 //             that of backward references from the spatial neighbors.
-int av1_get_pred_context_uni_comp_ref_p(const MACROBLOCKD *xd) {
-  const uint8_t *const ref_counts = &xd->neighbors_ref_counts[0];
-
-  // Count of forward references (L, L2, L3, or G)
-  const int frf_count = ref_counts[LAST_FRAME] + ref_counts[LAST2_FRAME] +
-                        ref_counts[LAST3_FRAME] + ref_counts[GOLDEN_FRAME];
-  // Count of backward references (B or A)
-  const int brf_count = ref_counts[BWDREF_FRAME] + ref_counts[ALTREF2_FRAME] +
-                        ref_counts[ALTREF_FRAME];
-
-  const int pred_context =
-      (frf_count == brf_count) ? 1 : ((frf_count < brf_count) ? 0 : 2);
-
-  assert(pred_context >= 0 && pred_context < UNI_COMP_REF_CONTEXTS);
-  return pred_context;
-}
 
 // Returns a context number for the given MB prediction signal
 //
@@ -246,22 +161,6 @@ int av1_get_pred_context_uni_comp_ref_p(const MACROBLOCKD *xd) {
 //
 // 3 contexts: Voting is used to compare the count of LAST2_FRAME with the
 //             total count of LAST3/GOLDEN from the spatial neighbors.
-int av1_get_pred_context_uni_comp_ref_p1(const MACROBLOCKD *xd) {
-  const uint8_t *const ref_counts = &xd->neighbors_ref_counts[0];
-
-  // Count of LAST2
-  const int last2_count = ref_counts[LAST2_FRAME];
-  // Count of LAST3 or GOLDEN
-  const int last3_or_gld_count =
-      ref_counts[LAST3_FRAME] + ref_counts[GOLDEN_FRAME];
-
-  const int pred_context = (last2_count == last3_or_gld_count)
-                               ? 1
-                               : ((last2_count < last3_or_gld_count) ? 0 : 2);
-
-  assert(pred_context >= 0 && pred_context < UNI_COMP_REF_CONTEXTS);
-  return pred_context;
-}
 
 // Returns a context number for the given MB prediction signal
 //
@@ -271,20 +170,6 @@ int av1_get_pred_context_uni_comp_ref_p1(const MACROBLOCKD *xd) {
 //
 // 3 contexts: Voting is used to compare the count of LAST3_FRAME with the
 //             total count of GOLDEN_FRAME from the spatial neighbors.
-int av1_get_pred_context_uni_comp_ref_p2(const MACROBLOCKD *xd) {
-  const uint8_t *const ref_counts = &xd->neighbors_ref_counts[0];
-
-  // Count of LAST3
-  const int last3_count = ref_counts[LAST3_FRAME];
-  // Count of GOLDEN
-  const int gld_count = ref_counts[GOLDEN_FRAME];
-
-  const int pred_context =
-      (last3_count == gld_count) ? 1 : ((last3_count < gld_count) ? 0 : 2);
-
-  assert(pred_context >= 0 && pred_context < UNI_COMP_REF_CONTEXTS);
-  return pred_context;
-}
 
 // == Common context functions for both comp and single ref ==
 //
@@ -377,84 +262,38 @@ static int get_pred_context_brf_or_arf2(const MACROBLOCKD *xd) {
 // Returns a context number for the given MB prediction signal
 // Signal the first reference frame for a compound mode be either
 // GOLDEN/LAST3, or LAST/LAST2.
-int av1_get_pred_context_comp_ref_p(const MACROBLOCKD *xd) {
-  return get_pred_context_ll2_or_l3gld(xd);
-}
 
 // Returns a context number for the given MB prediction signal
 // Signal the first reference frame for a compound mode be LAST,
 // conditioning on that it is known either LAST/LAST2.
-int av1_get_pred_context_comp_ref_p1(const MACROBLOCKD *xd) {
-  return get_pred_context_last_or_last2(xd);
-}
 
 // Returns a context number for the given MB prediction signal
 // Signal the first reference frame for a compound mode be GOLDEN,
 // conditioning on that it is known either GOLDEN or LAST3.
-int av1_get_pred_context_comp_ref_p2(const MACROBLOCKD *xd) {
-  return get_pred_context_last3_or_gld(xd);
-}
 
 // Signal the 2nd reference frame for a compound mode be either
 // ALTREF, or ALTREF2/BWDREF.
-int av1_get_pred_context_comp_bwdref_p(const MACROBLOCKD *xd) {
-  return get_pred_context_brfarf2_or_arf(xd);
-}
 
 // Signal the 2nd reference frame for a compound mode be either
 // ALTREF2 or BWDREF.
-int av1_get_pred_context_comp_bwdref_p1(const MACROBLOCKD *xd) {
-  return get_pred_context_brf_or_arf2(xd);
-}
 
 // == Context functions for single ref ==
 //
 // For the bit to signal whether the single reference is a forward reference
 // frame or a backward reference frame.
-int av1_get_pred_context_single_ref_p1(const MACROBLOCKD *xd) {
-  const uint8_t *const ref_counts = &xd->neighbors_ref_counts[0];
-
-  // Count of forward reference frames
-  const int fwd_count = ref_counts[LAST_FRAME] + ref_counts[LAST2_FRAME] +
-                        ref_counts[LAST3_FRAME] + ref_counts[GOLDEN_FRAME];
-  // Count of backward reference frames
-  const int bwd_count = ref_counts[BWDREF_FRAME] + ref_counts[ALTREF2_FRAME] +
-                        ref_counts[ALTREF_FRAME];
-
-  const int pred_context =
-      (fwd_count == bwd_count) ? 1 : ((fwd_count < bwd_count) ? 0 : 2);
-
-  assert(pred_context >= 0 && pred_context < REF_CONTEXTS);
-  return pred_context;
-}
 
 // For the bit to signal whether the single reference is ALTREF_FRAME or
 // non-ALTREF backward reference frame, knowing that it shall be either of
 // these 2 choices.
-int av1_get_pred_context_single_ref_p2(const MACROBLOCKD *xd) {
-  return get_pred_context_brfarf2_or_arf(xd);
-}
 
 // For the bit to signal whether the single reference is LAST3/GOLDEN or
 // LAST2/LAST, knowing that it shall be either of these 2 choices.
-int av1_get_pred_context_single_ref_p3(const MACROBLOCKD *xd) {
-  return get_pred_context_ll2_or_l3gld(xd);
-}
 
 // For the bit to signal whether the single reference is LAST2_FRAME or
 // LAST_FRAME, knowing that it shall be either of these 2 choices.
-int av1_get_pred_context_single_ref_p4(const MACROBLOCKD *xd) {
-  return get_pred_context_last_or_last2(xd);
-}
 
 // For the bit to signal whether the single reference is GOLDEN_FRAME or
 // LAST3_FRAME, knowing that it shall be either of these 2 choices.
-int av1_get_pred_context_single_ref_p5(const MACROBLOCKD *xd) {
-  return get_pred_context_last3_or_gld(xd);
-}
 
 // For the bit to signal whether the single reference is ALTREF2_FRAME or
 // BWDREF_FRAME, knowing that it shall be either of these 2 choices.
-int av1_get_pred_context_single_ref_p6(const MACROBLOCKD *xd) {
-  return get_pred_context_brf_or_arf2(xd);
-}

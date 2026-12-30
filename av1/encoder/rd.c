@@ -620,80 +620,7 @@ static INLINE void enc_clamp_mv(const AV1_COMMON *cm, const MACROBLOCKD *xd,
   clamp_mv(mv, &mv_limits);
 }
 
-void av1_mv_pred(const AV1_COMP *cpi, MACROBLOCK *x, uint8_t *ref_y_buffer,
-                 int ref_y_stride, int ref_frame, BLOCK_SIZE block_size) {
-  const MV_REFERENCE_FRAME ref_frames[2] = { ref_frame, NONE_FRAME };
-  const int_mv ref_mv =
-      av1_get_ref_mv_from_stack(0, ref_frames, 0, &x->mbmi_ext);
-  const int_mv ref_mv1 =
-      av1_get_ref_mv_from_stack(0, ref_frames, 1, &x->mbmi_ext);
-  MV pred_mv[MAX_MV_REF_CANDIDATES + 1];
-  int num_mv_refs = 0;
-  pred_mv[num_mv_refs++] = ref_mv.as_mv;
-  if (ref_mv.as_int != ref_mv1.as_int) {
-    pred_mv[num_mv_refs++] = ref_mv1.as_mv;
-  }
 
-  assert(num_mv_refs <= (int)(sizeof(pred_mv) / sizeof(pred_mv[0])));
-
-  const uint8_t *const src_y_ptr = x->plane[0].src.buf;
-  int zero_seen = 0;
-  int best_sad = INT_MAX;
-  int max_mv = 0;
-  // Get the sad for each candidate reference mv.
-  for (int i = 0; i < num_mv_refs; ++i) {
-    MV *this_mv = &pred_mv[i];
-    enc_clamp_mv(&cpi->common, &x->e_mbd, this_mv);
-
-    const int fp_row = (this_mv->row + 3 + (this_mv->row >= 0)) >> 3;
-    const int fp_col = (this_mv->col + 3 + (this_mv->col >= 0)) >> 3;
-    max_mv = AOMMAX(max_mv, AOMMAX(abs(this_mv->row), abs(this_mv->col)) >> 3);
-
-    if (fp_row == 0 && fp_col == 0 && zero_seen) continue;
-    zero_seen |= (fp_row == 0 && fp_col == 0);
-
-    const uint8_t *const ref_y_ptr =
-        &ref_y_buffer[ref_y_stride * fp_row + fp_col];
-    // Find sad for current vector.
-    const int this_sad = cpi->ppi->fn_ptr[block_size].sdf(
-        src_y_ptr, x->plane[0].src.stride, ref_y_ptr, ref_y_stride);
-    // Note if it is the best so far.
-    if (this_sad < best_sad) {
-      best_sad = this_sad;
-    }
-    if (i == 0)
-      x->pred_mv0_sad[ref_frame] = this_sad;
-    else if (i == 1)
-      x->pred_mv1_sad[ref_frame] = this_sad;
-  }
-
-  // Note the index of the mv that worked best in the reference list.
-  x->max_mv_context[ref_frame] = max_mv;
-  x->pred_mv_sad[ref_frame] = best_sad;
-}
-
-void av1_setup_pred_block(const MACROBLOCKD *xd,
-                          struct buf_2d dst[MAX_MB_PLANE],
-                          const YV12_BUFFER_CONFIG *src,
-                          const struct scale_factors *scale,
-                          const struct scale_factors *scale_uv,
-                          const int num_planes) {
-  dst[0].buf = src->y_buffer;
-  dst[0].stride = src->y_stride;
-  dst[1].buf = src->u_buffer;
-  dst[2].buf = src->v_buffer;
-  dst[1].stride = dst[2].stride = src->uv_stride;
-
-  const int mi_row = xd->mi_row;
-  const int mi_col = xd->mi_col;
-  for (int i = 0; i < num_planes; ++i) {
-    setup_pred_plane(dst + i, xd->mi[0]->bsize, dst[i].buf,
-                     i ? src->uv_crop_width : src->y_crop_width,
-                     i ? src->uv_crop_height : src->y_crop_height,
-                     dst[i].stride, mi_row, mi_col, i ? scale_uv : scale,
-                     xd->plane[i].subsampling_x, xd->plane[i].subsampling_y);
-  }
-}
 
 YV12_BUFFER_CONFIG *av1_get_scaled_ref_frame(const AV1_COMP *cpi,
                                              int ref_frame) {
@@ -705,23 +632,6 @@ YV12_BUFFER_CONFIG *av1_get_scaled_ref_frame(const AV1_COMP *cpi,
                                                        : NULL;
 }
 
-int av1_get_switchable_rate(const MACROBLOCK *x, const MACROBLOCKD *xd,
-                            InterpFilter interp_filter, int dual_filter) {
-  if (interp_filter == SWITCHABLE) {
-    const MB_MODE_INFO *const mbmi = xd->mi[0];
-    int inter_filter_cost = 0;
-    for (int dir = 0; dir < 2; ++dir) {
-      if (dir && !dual_filter) break;
-      const int ctx = av1_get_pred_context_switchable_interp(xd, dir);
-      const InterpFilter filter =
-          av1_extract_interp_filter(mbmi->interp_filters, dir);
-      inter_filter_cost += x->mode_costs.switchable_interp_costs[ctx][filter];
-    }
-    return SWITCHABLE_INTERP_RATE_FACTOR * inter_filter_cost;
-  } else {
-    return 0;
-  }
-}
 
 
 static INLINE void update_thr_fact(int (*factor_buf)[MAX_MODES],
@@ -742,15 +652,3 @@ static INLINE void update_thr_fact(int (*factor_buf)[MAX_MODES],
 }
 
 
-int av1_get_intra_cost_penalty(int qindex, int qdelta,
-                               aom_bit_depth_t bit_depth) {
-  const int q = av1_dc_quant_QTX(qindex, qdelta, bit_depth);
-  switch (bit_depth) {
-    case AOM_BITS_8: return 20 * q;
-    case AOM_BITS_10: return 5 * q;
-    case AOM_BITS_12: return ROUND_POWER_OF_TWO(5 * q, 2);
-    default:
-      assert(0 && "bit_depth should be AOM_BITS_8, AOM_BITS_10 or AOM_BITS_12");
-      return -1;
-  }
-}

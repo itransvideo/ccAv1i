@@ -26,22 +26,6 @@
 
 
 
-void cc_updata_ref_frame(ccAv1_s *ccAv1)
-{
-    for(int i=0;i<3;i++)
-    {
-        memcpy(ccAv1->pRef_frame->pYUV[i],ccAv1->pRecon_frame->pYUV[i],ccAv1->pRecon_frame->stride[i]*(ccAv1->pRecon_frame->height[i]+2*ccAv1->pRecon_frame->padding[i]));
-    }
-//    for(int i=0;i<3;i++)
-//    {
-//        ccAv1->pRef_frame->pYUV[i]=ccAv1->pRecon_frame->pYUV[i];
-//        ccAv1->pRef_frame->frame[i]=ccAv1->pRecon_frame->frame[i];
-//        ccAv1->pRef_frame->width[i]=ccAv1->pRecon_frame->width[i];
-//        ccAv1->pRef_frame->height[i]=ccAv1->pRecon_frame->height[i];
-//        ccAv1->pRef_frame->stride[i]=ccAv1->pRecon_frame->width[i];
-//        ccAv1->pRef_frame->padding[i]=ccAv1->pRecon_frame->padding[i];
-//    }
-}
 void cc_frame_padding(ccAv1_frame_s *pframe)
 {
     for(int plane=0;plane<3;plane++)
@@ -181,40 +165,6 @@ int cc_inter_frame_update_refframes(ccAv1_s *ccAv1)
     ccAv1->features.primary_ref_frame=primary_ref_frame;
     return 0;
 }
-void cc_init_ref_map_pair(
-  ccAv1_s *ccAv1, RefFrameMapPair ref_frame_map_pairs[REF_FRAMES]) {
-  if (ccAv1->update_type[ccAv1->gf_frame_index] == KF_UPDATE) {
-    memset(ref_frame_map_pairs, -1, sizeof(*ref_frame_map_pairs) * REF_FRAMES);
-    return;
-  }
-  memset(ref_frame_map_pairs, 0, sizeof(*ref_frame_map_pairs) * REF_FRAMES);
-  for (int map_idx = 0; map_idx < REF_FRAMES; map_idx++) {
-    // Get reference frame buffer.
-    const RefCntBuffer *const buf = ccAv1->ref_frame_map[map_idx];
-    if (ref_frame_map_pairs[map_idx].disp_order == -1) continue;
-    if (buf == NULL) {
-      ref_frame_map_pairs[map_idx].disp_order = -1;
-      ref_frame_map_pairs[map_idx].pyr_level = -1;
-      continue;
-    } else if (buf->ref_count > 1) {
-      // Once the keyframe is coded, the slots in ref_frame_map will all
-      // point to the same frame. In that case, all subsequent pointers
-      // matching the current are considered "free" slots. This will find
-      // the next occurrence of the current pointer if ref_count indicates
-      // there are multiple instances of it and mark it as free.
-      for (int idx2 = map_idx + 1; idx2 < REF_FRAMES; ++idx2) {
-        const RefCntBuffer *const buf2 = ccAv1->ref_frame_map[idx2];
-        if (buf2 == buf) {
-          ref_frame_map_pairs[idx2].disp_order = -1;
-          ref_frame_map_pairs[idx2].pyr_level = -1;
-        }
-      }
-    }
-    ref_frame_map_pairs[map_idx].disp_order = (int)buf->display_order_hint;
-    ref_frame_map_pairs[map_idx].pyr_level = buf->pyramid_level;
-  }
-    
-}
 const MV_REFERENCE_FRAME
     cc_ref_frame_priority_order[INTER_REFS_PER_FRAME] = {
       LAST_FRAME,    ALTREF_FRAME, BWDREF_FRAME, GOLDEN_FRAME,
@@ -332,40 +282,7 @@ void cc_assign_cur_frame_new_fb(ccAv1_s *ccAv1)
     ccAv1->cur_frame = &ccAv1->buffer_pool->frame_bufs[new_fb_idx];
     av1_zero(ccAv1->cur_frame->interp_filter_selected);
 }
-int cc_get_free_ref_map_index(RefFrameMapPair ref_map_pairs[REF_FRAMES]) {
-  for (int idx = 0; idx < REF_FRAMES; ++idx)
-    if (ref_map_pairs[idx].disp_order == -1) return idx;
-  return INVALID_IDX;
-}
 
-int cc_av1_get_refresh_frame_flags(ccAv1_s *ccAv1,RefFrameMapPair ref_frame_map_pairs[REF_FRAMES])
-{
-    int refresh_mask = 0;
-    if (ccAv1->update_type[ccAv1->gf_frame_index] == KF_UPDATE)
-    {
-        ccAv1->current_frame.refresh_frame_flags  = SELECT_ALL_BUF_SLOTS;
-    }
-    else
-    {
-        for (unsigned int i = 0; i < INTER_REFS_PER_FRAME; i++) {
-          int ref_frame_map_idx = ccAv1->remapped_ref_idx[i];
-          refresh_mask |= ccAv1->refresh[ref_frame_map_idx]
-                          << ref_frame_map_idx;
-        }
-        ccAv1->current_frame.refresh_frame_flags =refresh_mask;
-//        int free_fb_index = cc_get_free_ref_map_index(ref_frame_map_pairs);
-//        if (free_fb_index != INVALID_IDX) {
-//          refresh_mask = 1 << free_fb_index;
-//            ccAv1->current_frame.refresh_frame_flags  =  refresh_mask;
-//        }
-//        else{
-//            int refresh_idx =
-//            get_refresh_idx(ref_frame_map_pairs, 0,ccAv1->frame_number);
-//            ccAv1->current_frame.refresh_frame_flags  = (1 << refresh_idx);
-//        }
-    }
-    return 0;
-}
 int cc_update_fb_of_context_type(ccAv1_s *ccAv1)
 {
     const int current_frame_ref_type = 0;
@@ -689,46 +606,6 @@ void cc_loop_filter_frame(ccAv1_s *ccAv1)
 {
     cc_loop_filter_frame_exact_impl(ccAv1);
 }
-void cc_get_intra_q_and_bounds(const ccAv1_s *ccAv1,
-                                   int *active_best, int *active_worst,
-                                   int cq_level)
-{
-    int active_best_quality = 1;
-    int active_worst_quality = *active_worst;
-    const int bit_depth = 8;
-
-    if(ccAv1->this_key_frame_forced ==false)
-    {
-        double q_adj_factor = 1.0;
-        double q_val;
-        
-        int high = 5000,low = 400,gfu_boost=2300;
-        
-        const int gap = high - low;
-        const int offset = high - gfu_boost;
-        const int qdiff = kf_high_motion_minq_8[active_worst_quality] - kf_low_motion_minq_8[active_worst_quality];
-        const int adjustment = ((offset * qdiff) + (gap >> 1)) / gap;
-        active_best_quality = kf_low_motion_minq_8[active_worst_quality] + adjustment;
-        
-        if ((ccAv1->width * ccAv1->height) <= (352 * 288)) {
-          q_adj_factor -= 0.25;
-        }
-        q_val = av1_convert_qindex_to_q(active_best_quality, 8);
-        const int start_index = av1_find_qindex(q_val, 8, 1, 255);
-        const int target_index = av1_find_qindex(q_val * q_adj_factor, 8, 1, 255);
-        active_best_quality += target_index - start_index;
-    }
-    else{
-        int last_boosted_qindex = ccAv1->last_boosted_qindex;
-        double last_boosted_q = av1_convert_qindex_to_q(last_boosted_qindex, 8);
-        const int start_index = av1_find_qindex(last_boosted_q, 8, 1, 255);
-        const int target_index = av1_find_qindex(last_boosted_q * 0.5, 8, 1, 255);
-        int delta_qindex = target_index - start_index;
-        
-        active_best_quality =last_boosted_qindex+delta_qindex;
-    }
-    *active_best = active_best_quality;
-}
 int cc_analysis_SB(
 int block_x,
 int block_y,
@@ -817,22 +694,6 @@ ccAv1_s *ccAv1)
     return err;
 }
 
-int cc_encode_calc_sad(
-                       int block_x,
-                       int block_y,
-                       int block_size,
-                       ccAv1_s *ccAv1)
-{
-    int sum = 0,plane=0;
-    uint8_t *pCur = ccAv1->pCur_frame->frame[plane]+block_y*ccAv1->pCur_frame->stride[plane]+block_x;
-    uint8_t *pRec = ccAv1->pRecon_frame->frame[plane]+block_y*ccAv1->pRecon_frame->stride[plane]+block_x;
-    for(int j=0;j<block_size;j++)
-        for(int i=0;i<block_size;i++)
-        {
-            sum += abs(pCur[j*ccAv1->pCur_frame->stride[plane]+i]-pRec[j*ccAv1->pRecon_frame->stride[plane]+i]);
-        }
-    return sum;
-}
 static uint64_t cc_encode_calc_ssd(int block_x, int block_y, int block_size, ccAv1_s *ccAv1)
 {
     uint64_t sum = 0;

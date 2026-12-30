@@ -775,15 +775,6 @@ void cc_write_delta_q_params(ccAv1_s *ccAv1, int block_x,int block_y)
 {
     return ;
 }
-void cc_write_cdef(ccAv1_s *ccAv1, int block_x,int block_y)
-{
-    int p4x4=((block_x)>>2)+((block_y)>>2)*ccAv1->mi_grid_base_stride;
-    MB_MODE_INFO *mi = ccAv1->mi_grid_base[p4x4];
-    
-    if((block_x%64==0)&&(block_y%64==0))
-        aom_write_literal(ccAv1->w, mi->cdef_strength, ccAv1->cdef_info.cdef_bits);
-
-}
 
 int cc_write_skip(ccAv1_s *ccAv1, int block_x,int block_y)
 {

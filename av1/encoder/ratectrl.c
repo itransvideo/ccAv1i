@@ -204,46 +204,7 @@ int av1_rc_bits_per_mb(const AV1_COMP *cpi, FRAME_TYPE frame_type, int qindex,
 }
 
 
-int av1_rc_clamp_pframe_target_size(const AV1_COMP *const cpi, int target,
-                                    FRAME_UPDATE_TYPE frame_update_type) {
-  const RATE_CONTROL *rc = &cpi->rc;
-  const AV1EncoderConfig *oxcf = &cpi->oxcf;
-  const int min_frame_target =
-      AOMMAX(rc->min_frame_bandwidth, rc->avg_frame_bandwidth >> 5);
-  // Clip the frame target to the minimum setup value.
-  if (frame_update_type == OVERLAY_UPDATE ||
-      frame_update_type == INTNL_OVERLAY_UPDATE) {
-    // If there is an active ARF at this location use the minimum
-    // bits on this frame even if it is a constructed arf.
-    // The active maximum quantizer insures that an appropriate
-    // number of bits will be spent if needed for constructed ARFs.
-    target = min_frame_target;
-  } else if (target < min_frame_target) {
-    target = min_frame_target;
-  }
 
-  // Clip the frame target to the maximum allowed value.
-  if (target > rc->max_frame_bandwidth) target = rc->max_frame_bandwidth;
-  if (oxcf->rc_cfg.max_inter_bitrate_pct) {
-    const int max_rate =
-        rc->avg_frame_bandwidth * oxcf->rc_cfg.max_inter_bitrate_pct / 100;
-    target = AOMMIN(target, max_rate);
-  }
-
-  return target;
-}
-
-int av1_rc_clamp_iframe_target_size(const AV1_COMP *const cpi, int64_t target) {
-  const RATE_CONTROL *rc = &cpi->rc;
-  const RateControlCfg *const rc_cfg = &cpi->oxcf.rc_cfg;
-  if (rc_cfg->max_intra_bitrate_pct) {
-    const int64_t max_rate =
-        (int64_t)rc->avg_frame_bandwidth * rc_cfg->max_intra_bitrate_pct / 100;
-    target = AOMMIN(target, max_rate);
-  }
-  if (target > rc->max_frame_bandwidth) target = rc->max_frame_bandwidth;
-  return (int)target;
-}
 
 // Update the buffer level for higher temporal layers, given the encoded current
 // temporal layer.
@@ -265,31 +226,7 @@ static void update_layer_buffer_level(SVC *svc, int encoded_frame_size) {
 }
 // Update the buffer level: leaky bucket model.
 
-int av1_rc_get_default_min_gf_interval(int width, int height,
-                                       double framerate) {
-  // Assume we do not need any constraint lower than 4K 20 fps
-  static const double factor_safe = 3840 * 2160 * 20.0;
-  const double factor = width * height * framerate;
-  const int default_interval =
-      clamp((int)(framerate * 0.125), MIN_GF_INTERVAL, MAX_GF_INTERVAL);
 
-  if (factor <= factor_safe)
-    return default_interval;
-  else
-    return AOMMAX(default_interval,
-                  (int)(MIN_GF_INTERVAL * factor / factor_safe + 0.5));
-  // Note this logic makes:
-  // 4K24: 5
-  // 4K30: 6
-  // 4K60: 12
-}
-
-int av1_rc_get_default_max_gf_interval(double framerate, int min_gf_interval) {
-  int interval = AOMMIN(MAX_GF_INTERVAL, (int)(framerate * 0.75));
-  interval += (interval & 0x01);  // Round to even value
-  interval = AOMMAX(MAX_GF_INTERVAL, interval);
-  return AOMMAX(interval, min_gf_interval);
-}
 
 
 
@@ -384,12 +321,6 @@ static int adjust_q_cbr(const AV1_COMP *cpi, int q, int active_worst_quality,
       (width * height > 1.5 * cm->prev_frame->width * cm->prev_frame->height))
     q = (q + active_worst_quality) >> 1;
   // For singler layer RPS: Bias Q based on distance of closest reference.
-#if 0
-  if (cpi->ppi->rtc_ref.bias_recovery_frame) {
-    const int min_dist = av1_svc_get_min_ref_dist(cpi);
-    q = q - AOMMIN(min_dist, 20);
-  }
-#endif
   return AOMMAX(AOMMIN(q, cpi->rc.worst_quality), cpi->rc.best_quality);
 }
 
@@ -1759,64 +1690,8 @@ static void rc_compute_variance_onepass_rt(AV1_COMP *cpi) {
   if (num_samples > 0) cpi->rec_sse = fsse > 0 ? fsse : 1;
 }
 
-int av1_rc_pick_q_and_bounds(AV1_COMP *cpi, int width, int height, int gf_index,
-                             int *bottom_index, int *top_index) {
-  PRIMARY_RATE_CONTROL *const p_rc = &cpi->ppi->p_rc;
-  int q;
-  // TODO(sarahparker) merge no-stats vbr and altref q computation
-  // with rc_pick_q_and_bounds().
-  const GF_GROUP *gf_group = &cpi->ppi->gf_group;
-  if ((cpi->oxcf.rc_cfg.mode != AOM_Q ||
-       gf_group->update_type[gf_index] == ARF_UPDATE) &&
-      has_no_stats_stage(cpi)) {
-    if (cpi->oxcf.rc_cfg.mode == AOM_CBR) {
-      // TODO(yunqing): the results could be used for encoder optimization.
-      cpi->rec_sse = UINT64_MAX;
-      if (cpi->sf.hl_sf.accurate_bit_estimate &&
-          cpi->common.current_frame.frame_type != KEY_FRAME)
-        rc_compute_variance_onepass_rt(cpi);
-
-      q = rc_pick_q_and_bounds_no_stats_cbr(cpi, width, height, bottom_index,
-                                            top_index);
-      // preserve copy of active worst quality selected.
-      cpi->rc.active_worst_quality = *top_index;
-
-#if USE_UNRESTRICTED_Q_IN_CQ_MODE
-    } else if (cpi->oxcf.rc_cfg.mode == AOM_CQ) {
-      q = rc_pick_q_and_bounds_no_stats_cq(cpi, width, height, bottom_index,
-                                           top_index);
-#endif  // USE_UNRESTRICTED_Q_IN_CQ_MODE
-    } else {
-      q = rc_pick_q_and_bounds_no_stats(cpi, width, height, bottom_index,
-                                        top_index);
-    }
-  } else {
-    q = rc_pick_q_and_bounds(cpi, width, height, gf_index, bottom_index,
-                             top_index);
-  }
-  if (gf_group->update_type[gf_index] == ARF_UPDATE) p_rc->arf_q = q;
-
-  return q;
-}
 
 
-void av1_rc_set_frame_target(AV1_COMP *cpi, int target, int width, int height) {
-  const AV1_COMMON *const cm = &cpi->common;
-  RATE_CONTROL *const rc = &cpi->rc;
-
-  rc->this_frame_target = target;
-
-  // Modify frame size target when down-scaled.
-  if (av1_frame_scaled(cm) && cpi->oxcf.rc_cfg.mode != AOM_CBR) {
-    rc->this_frame_target =
-        (int)(rc->this_frame_target *
-              resize_rate_factor(&cpi->oxcf.frm_dim_cfg, width, height));
-  }
-
-  // Target rate per SB64 (including partial SB64s.
-  rc->sb64_target_rate =
-      (int)(((int64_t)rc->this_frame_target << 12) / (width * height));
-}
 
 static void update_alt_ref_frame_stats(AV1_COMP *cpi) {
   // this frame refreshes means next frames don't unless specified by user
@@ -1910,72 +1785,7 @@ int av1_compute_qdelta_by_rate(const AV1_COMP *cpi, FRAME_TYPE frame_type,
   return target_index - qindex;
 }
 
-void av1_rc_set_gf_interval_range(const AV1_COMP *const cpi,
-                                  RATE_CONTROL *const rc) {
-  const AV1EncoderConfig *const oxcf = &cpi->oxcf;
 
-  // Special case code for 1 pass fixed Q mode tests
-  if ((has_no_stats_stage(cpi)) && (oxcf->rc_cfg.mode == AOM_Q)) {
-    rc->max_gf_interval = oxcf->gf_cfg.max_gf_interval;
-    rc->min_gf_interval = oxcf->gf_cfg.min_gf_interval;
-    rc->static_scene_max_gf_interval = rc->min_gf_interval + 1;
-  } else {
-    // Set Maximum gf/arf interval
-    rc->max_gf_interval = oxcf->gf_cfg.max_gf_interval;
-    rc->min_gf_interval = oxcf->gf_cfg.min_gf_interval;
-    if (rc->min_gf_interval == 0)
-      rc->min_gf_interval = av1_rc_get_default_min_gf_interval(
-          oxcf->frm_dim_cfg.width, oxcf->frm_dim_cfg.height, cpi->framerate);
-    if (rc->max_gf_interval == 0)
-      rc->max_gf_interval = av1_rc_get_default_max_gf_interval(
-          cpi->framerate, rc->min_gf_interval);
-    /*
-     * Extended max interval for genuinely static scenes like slide shows.
-     * The no.of.stats available in the case of LAP is limited,
-     * hence setting to max_gf_interval.
-     */
-    if (cpi->ppi->lap_enabled)
-      rc->static_scene_max_gf_interval = rc->max_gf_interval + 1;
-    else
-      rc->static_scene_max_gf_interval = MAX_STATIC_GF_GROUP_LENGTH;
-
-    if (rc->max_gf_interval > rc->static_scene_max_gf_interval)
-      rc->max_gf_interval = rc->static_scene_max_gf_interval;
-
-    // Clamp min to max
-    rc->min_gf_interval = AOMMIN(rc->min_gf_interval, rc->max_gf_interval);
-  }
-}
-
-void av1_rc_update_framerate(AV1_COMP *cpi, int width, int height) {
-  const AV1EncoderConfig *const oxcf = &cpi->oxcf;
-  RATE_CONTROL *const rc = &cpi->rc;
-  int vbr_max_bits;
-  const int MBs = av1_get_MBs(width, height);
-
-  rc->avg_frame_bandwidth =
-      (int)round(oxcf->rc_cfg.target_bandwidth / cpi->framerate);
-  rc->min_frame_bandwidth =
-      (int)(rc->avg_frame_bandwidth * oxcf->rc_cfg.vbrmin_section / 100);
-
-  rc->min_frame_bandwidth =
-      AOMMAX(rc->min_frame_bandwidth, FRAME_OVERHEAD_BITS);
-
-  // A maximum bitrate for a frame is defined.
-  // The baseline for this aligns with HW implementations that
-  // can support decode of 1080P content up to a bitrate of MAX_MB_RATE bits
-  // per 16x16 MB (averaged over a frame). However this limit is extended if
-  // a very high rate is given on the command line or the the rate cannnot
-  // be acheived because of a user specificed max q (e.g. when the user
-  // specifies lossless encode.
-  vbr_max_bits =
-      (int)(((int64_t)rc->avg_frame_bandwidth * oxcf->rc_cfg.vbrmax_section) /
-            100);
-  rc->max_frame_bandwidth =
-      AOMMAX(AOMMAX((MBs * MAX_MB_RATE), MAXRATE_1080P), vbr_max_bits);
-
-  av1_rc_set_gf_interval_range(cpi, rc);
-}
 
 #define VBR_PCT_ADJUSTMENT_LIMIT 50
 // For VBR...adjustment to the frame target based on error from previous frames
@@ -2052,35 +1862,7 @@ static void vbr_rate_correction(AV1_COMP *cpi, int *this_frame_target) {
 }
 
 
-int av1_calc_pframe_target_size_one_pass_vbr(
-    const AV1_COMP *const cpi, FRAME_UPDATE_TYPE frame_update_type) {
-  static const int af_ratio = 10;
-  const RATE_CONTROL *const rc = &cpi->rc;
-  const PRIMARY_RATE_CONTROL *const p_rc = &cpi->ppi->p_rc;
-  int64_t target;
-#if USE_ALTREF_FOR_ONE_PASS
-  if (frame_update_type == KF_UPDATE || frame_update_type == GF_UPDATE ||
-      frame_update_type == ARF_UPDATE) {
-    target = ((int64_t)rc->avg_frame_bandwidth * p_rc->baseline_gf_interval *
-              af_ratio) /
-             (p_rc->baseline_gf_interval + af_ratio - 1);
-  } else {
-    target = ((int64_t)rc->avg_frame_bandwidth * p_rc->baseline_gf_interval) /
-             (p_rc->baseline_gf_interval + af_ratio - 1);
-  }
-  if (target > INT_MAX) target = INT_MAX;
-#else
-  target = rc->avg_frame_bandwidth;
-#endif
-  return av1_rc_clamp_pframe_target_size(cpi, (int)target, frame_update_type);
-}
 
-int av1_calc_iframe_target_size_one_pass_vbr(const AV1_COMP *const cpi) {
-  static const int kf_ratio = 25;
-  const RATE_CONTROL *rc = &cpi->rc;
-  const int64_t target = (int64_t)rc->avg_frame_bandwidth * kf_ratio;
-  return av1_rc_clamp_iframe_target_size(cpi, target);
-}
 
 int av1_calc_pframe_target_size_one_pass_cbr(
     const AV1_COMP *cpi, FRAME_UPDATE_TYPE frame_update_type) {
@@ -2137,29 +1919,6 @@ int av1_calc_pframe_target_size_one_pass_cbr(
   return AOMMAX(min_frame_target, target);
 }
 
-int av1_calc_iframe_target_size_one_pass_cbr(const AV1_COMP *cpi) {
-  const RATE_CONTROL *rc = &cpi->rc;
-  const PRIMARY_RATE_CONTROL *p_rc = &cpi->ppi->p_rc;
-  int64_t target;
-  if (cpi->common.current_frame.frame_number == 0) {
-    target = ((p_rc->starting_buffer_level / 2) > INT_MAX)
-                 ? INT_MAX
-                 : (int)(p_rc->starting_buffer_level / 2);
-    if (cpi->svc.number_temporal_layers > 1 && target < (INT_MAX >> 2)) {
-      target = target << AOMMIN(2, (cpi->svc.number_temporal_layers - 1));
-    }
-  } else {
-    int kf_boost = 32;
-    int framerate = (int)round(cpi->framerate);
-
-    kf_boost = AOMMAX(kf_boost, (int)(2 * framerate - 16));
-    if (rc->frames_since_key < framerate / 2) {
-      kf_boost = (int)(kf_boost * rc->frames_since_key / (framerate / 2));
-    }
-    target = ((16 + kf_boost) * rc->avg_frame_bandwidth) >> 4;
-  }
-  return av1_rc_clamp_iframe_target_size(cpi, target);
-}
 
 static void set_golden_update(AV1_COMP *const cpi) {
   RATE_CONTROL *const rc = &cpi->rc;
@@ -2243,98 +2002,6 @@ static void set_baseline_gf_interval(AV1_COMP *cpi, FRAME_TYPE frame_type) {
  * (for each of 7 references) and refresh flags (for each of the 8 slots)
  * are set in \c cpi->svc.ref_idx[] and \c cpi->svc.refresh[].
  */
-void av1_set_rtc_reference_structure_one_layer(AV1_COMP *cpi, int gf_update) {
-  AV1_COMMON *const cm = &cpi->common;
-  ExternalFlags *const ext_flags = &cpi->ext_flags;
-  RATE_CONTROL *const rc = &cpi->rc;
-  ExtRefreshFrameFlagsInfo *const ext_refresh_frame_flags =
-      &ext_flags->refresh_frame;
-  RTC_REF *const rtc_ref = &cpi->ppi->rtc_ref;
-  unsigned int lag_alt = 4;
-  int last_idx = 0;
-  int last_idx_refresh = 0;
-  int gld_idx = 0;
-  int alt_ref_idx = 0;
-  int last2_idx = 0;
-  ext_refresh_frame_flags->update_pending = 1;
-  ext_flags->ref_frame_flags = 0;
-  ext_refresh_frame_flags->last_frame = 1;
-  ext_refresh_frame_flags->golden_frame = 0;
-  ext_refresh_frame_flags->alt_ref_frame = 0;
-  // Decide altref lag adaptively for rt
-  if (cpi->sf.rt_sf.sad_based_adp_altref_lag) {
-    lag_alt = 6;
-    const uint64_t th_frame_sad[4][3] = {
-      { 18000, 18000, 18000 },  // HDRES CPU 9
-      { 25000, 25000, 25000 },  // MIDRES CPU 9
-      { 40000, 30000, 20000 },  // HDRES CPU10
-      { 30000, 25000, 20000 }   // MIDRES CPU 10
-    };
-    int th_idx = cpi->sf.rt_sf.sad_based_adp_altref_lag - 1;
-    assert(th_idx < 4);
-    if (rc->avg_source_sad > th_frame_sad[th_idx][0])
-      lag_alt = 3;
-    else if (rc->avg_source_sad > th_frame_sad[th_idx][1])
-      lag_alt = 4;
-    else if (rc->avg_source_sad > th_frame_sad[th_idx][2])
-      lag_alt = 5;
-  }
-  // This defines the reference structure for 1 layer (non-svc) RTC encoding.
-  // To avoid the internal/default reference structure for non-realtime
-  // overwriting this behavior, we use the "svc" ref parameters from the
-  // external control SET_SVC_REF_FRAME_CONFIG.
-  // TODO(marpan): rename that control and the related internal parameters
-  // to rtc_ref.
-  for (int i = 0; i < INTER_REFS_PER_FRAME; ++i) rtc_ref->ref_idx[i] = 7;
-  for (int i = 0; i < REF_FRAMES; ++i) rtc_ref->refresh[i] = 0;
-  // Set the reference frame flags.
-  ext_flags->ref_frame_flags ^= AOM_LAST_FLAG;
-  ext_flags->ref_frame_flags ^= AOM_ALT_FLAG;
-  ext_flags->ref_frame_flags ^= AOM_GOLD_FLAG;
-  if (cpi->sf.rt_sf.ref_frame_comp_nonrd[1])
-    ext_flags->ref_frame_flags ^= AOM_LAST2_FLAG;
-  const int sh = 6;
-  // Moving index slot for last: 0 - (sh - 1).
-  if (cm->current_frame.frame_number > 1)
-    last_idx = ((cm->current_frame.frame_number - 1) % sh);
-  // Moving index for refresh of last: one ahead for next frame.
-  last_idx_refresh = (cm->current_frame.frame_number % sh);
-  gld_idx = 6;
-
-  // Moving index for alt_ref, lag behind LAST by lag_alt frames.
-  if (cm->current_frame.frame_number > lag_alt)
-    alt_ref_idx = ((cm->current_frame.frame_number - lag_alt) % sh);
-  if (cpi->sf.rt_sf.ref_frame_comp_nonrd[1]) {
-    // Moving index for LAST2, lag behind LAST by 2 frames.
-    if (cm->current_frame.frame_number > 2)
-      last2_idx = ((cm->current_frame.frame_number - 2) % sh);
-  }
-  rtc_ref->ref_idx[0] = last_idx;          // LAST
-  rtc_ref->ref_idx[1] = last_idx_refresh;  // LAST2 (for refresh of last).
-  if (cpi->sf.rt_sf.ref_frame_comp_nonrd[1]) {
-    rtc_ref->ref_idx[1] = last2_idx;         // LAST2
-    rtc_ref->ref_idx[2] = last_idx_refresh;  // LAST3 (for refresh of last).
-  }
-  rtc_ref->ref_idx[3] = gld_idx;      // GOLDEN
-  rtc_ref->ref_idx[6] = alt_ref_idx;  // ALT_REF
-  // Refresh this slot, which will become LAST on next frame.
-  rtc_ref->refresh[last_idx_refresh] = 1;
-  // Update GOLDEN on period for fixed slot case.
-  if (gf_update && cm->current_frame.frame_type != KEY_FRAME) {
-    ext_refresh_frame_flags->golden_frame = 1;
-    rtc_ref->refresh[gld_idx] = 1;
-  }
-  rtc_ref->gld_idx_1layer = gld_idx;
-  // Set the flag to reduce the number of reference frame buffers used.
-  // This assumes that slot 7 is never used.
-  cpi->rt_reduce_num_ref_buffers = 1;
-  cpi->rt_reduce_num_ref_buffers &= (rtc_ref->ref_idx[0] < 7);
-  cpi->rt_reduce_num_ref_buffers &= (rtc_ref->ref_idx[1] < 7);
-  cpi->rt_reduce_num_ref_buffers &= (rtc_ref->ref_idx[3] < 7);
-  cpi->rt_reduce_num_ref_buffers &= (rtc_ref->ref_idx[6] < 7);
-  if (cpi->sf.rt_sf.ref_frame_comp_nonrd[1])
-    cpi->rt_reduce_num_ref_buffers &= (rtc_ref->ref_idx[2] < 7);
-}
 
 /*!\brief Check for scene detection, for 1 pass real-time mode.
  *
@@ -2710,151 +2377,7 @@ static INLINE int set_key_frame(AV1_COMP *cpi, unsigned int frame_flags) {
 // TODO(marpan): Consider adding on/off flag to SVC_REF_FRAME_CONFIG to
 // allow more control for applications.
 static bool set_flag_rps_bias_recovery_frame(const AV1_COMP *const cpi) {
-#if 0
-  if (cpi->ppi->rtc_ref.set_ref_frame_config &&
-      cpi->svc.number_temporal_layers == 1 &&
-      cpi->svc.number_spatial_layers == 1 &&
-      cpi->ppi->rtc_ref.reference_was_previous_frame) {
-    int min_dist = av1_svc_get_min_ref_dist(cpi);
-    // Only consider boost for this frame if its closest reference is further
-    // than x frames away, using x = 4 for now.
-    if (min_dist != INT_MAX && min_dist > 4) return true;
-  }
-#endif
   return false;
 }
 
-void av1_get_one_pass_rt_params(AV1_COMP *cpi, FRAME_TYPE *const frame_type,
-                                const EncodeFrameInput *frame_input,
-                                unsigned int frame_flags) {
-  RATE_CONTROL *const rc = &cpi->rc;
-  PRIMARY_RATE_CONTROL *const p_rc = &cpi->ppi->p_rc;
-  AV1_COMMON *const cm = &cpi->common;
-  GF_GROUP *const gf_group = &cpi->ppi->gf_group;
-  SVC *const svc = &cpi->svc;
-  ResizePendingParams *const resize_pending_params =
-      &cpi->resize_pending_params;
-  int target;
-  const int layer =
-      LAYER_IDS_TO_IDX(svc->spatial_layer_id, svc->temporal_layer_id,
-                       svc->number_temporal_layers);
-#if 0
-  if (cpi->ppi->use_svc) {
-    av1_update_temporal_layer_framerate(cpi);
-    av1_restore_layer_context(cpi);
-  }
-#endif
-  cpi->ppi->rtc_ref.bias_recovery_frame = set_flag_rps_bias_recovery_frame(cpi);
-  // Set frame type.
-  if (set_key_frame(cpi, frame_flags)) {
-    *frame_type = KEY_FRAME;
-    p_rc->this_key_frame_forced =
-        cm->current_frame.frame_number != 0 && rc->frames_to_key == 0;
-    rc->frames_to_key = cpi->oxcf.kf_cfg.key_freq_max;
-    p_rc->kf_boost = DEFAULT_KF_BOOST_RT;
-    gf_group->update_type[cpi->gf_frame_index] = KF_UPDATE;
-    gf_group->frame_type[cpi->gf_frame_index] = KEY_FRAME;
-    gf_group->refbuf_state[cpi->gf_frame_index] = REFBUF_RESET;
-#if 0
-    if (cpi->ppi->use_svc) {
-      if (cm->current_frame.frame_number > 0)
-        av1_svc_reset_temporal_layers(cpi, 1);
-      svc->layer_context[layer].is_key_frame = 1;
-    }
-#endif
-  } else {
-    *frame_type = INTER_FRAME;
-    gf_group->update_type[cpi->gf_frame_index] = LF_UPDATE;
-    gf_group->frame_type[cpi->gf_frame_index] = INTER_FRAME;
-    gf_group->refbuf_state[cpi->gf_frame_index] = REFBUF_UPDATE;
-    if (cpi->ppi->use_svc) {
-      LAYER_CONTEXT *lc = &svc->layer_context[layer];
-      lc->is_key_frame =
-          svc->spatial_layer_id == 0
-              ? 0
-              : svc->layer_context[svc->temporal_layer_id].is_key_frame;
-      // If the user is setting the reference structure with
-      // set_ref_frame_config and did not set any references, set the
-      // frame type to Intra-only.
-      if (cpi->ppi->rtc_ref.set_ref_frame_config) {
-        int no_references_set = 1;
-        for (int i = 0; i < INTER_REFS_PER_FRAME; i++) {
-          if (cpi->ppi->rtc_ref.reference[i]) {
-            no_references_set = 0;
-            break;
-          }
-        }
-        // Set to intra_only_frame if no references are set.
-        // The stream can start decoding on INTRA_ONLY_FRAME so long as the
-        // layer with the intra_only_frame doesn't signal a reference to a slot
-        // that hasn't been set yet.
-        if (no_references_set) *frame_type = INTRA_ONLY_FRAME;
-      }
-    }
-  }
-  // Check for scene change: for SVC check on base spatial layer only.
-  if (cpi->sf.rt_sf.check_scene_detection && svc->spatial_layer_id == 0) {
-    if (rc->prev_coded_width == cm->width &&
-        rc->prev_coded_height == cm->height) {
-      rc_scene_detection_onepass_rt(cpi, frame_input);
-    } else if (cpi->src_sad_blk_64x64) {
-      aom_free(cpi->src_sad_blk_64x64);
-      cpi->src_sad_blk_64x64 = NULL;
-    }
-  }
-  // Check for dynamic resize, for single spatial layer for now.
-  // For temporal layers only check on base temporal layer.
-  if (cpi->oxcf.resize_cfg.resize_mode == RESIZE_DYNAMIC) {
-    if (svc->number_spatial_layers == 1 && svc->temporal_layer_id == 0)
-      dynamic_resize_one_pass_cbr(cpi);
-    if (rc->resize_state == THREE_QUARTER) {
-      resize_pending_params->width = (3 + cpi->oxcf.frm_dim_cfg.width * 3) >> 2;
-      resize_pending_params->height =
-          (3 + cpi->oxcf.frm_dim_cfg.height * 3) >> 2;
-    } else if (rc->resize_state == ONE_HALF) {
-      resize_pending_params->width = (1 + cpi->oxcf.frm_dim_cfg.width) >> 1;
-      resize_pending_params->height = (1 + cpi->oxcf.frm_dim_cfg.height) >> 1;
-    } else {
-      resize_pending_params->width = cpi->oxcf.frm_dim_cfg.width;
-      resize_pending_params->height = cpi->oxcf.frm_dim_cfg.height;
-    }
-  } else if (is_frame_resize_pending(cpi)) {
-    resize_reset_rc(cpi, resize_pending_params->width,
-                    resize_pending_params->height, cm->width, cm->height);
-  }
-  // Set the GF interval and update flag.
-  if (!rc->rtc_external_ratectrl)
-    set_gf_interval_update_onepass_rt(cpi, *frame_type);
-  // Set target size.
-  if (cpi->oxcf.rc_cfg.mode == AOM_CBR) {
-    if (*frame_type == KEY_FRAME || *frame_type == INTRA_ONLY_FRAME) {
-      target = av1_calc_iframe_target_size_one_pass_cbr(cpi);
-    } else {
-      target = av1_calc_pframe_target_size_one_pass_cbr(
-          cpi, gf_group->update_type[cpi->gf_frame_index]);
-    }
-  } else {
-    if (*frame_type == KEY_FRAME || *frame_type == INTRA_ONLY_FRAME) {
-      target = av1_calc_iframe_target_size_one_pass_vbr(cpi);
-    } else {
-      target = av1_calc_pframe_target_size_one_pass_vbr(
-          cpi, gf_group->update_type[cpi->gf_frame_index]);
-    }
-  }
-  if (cpi->oxcf.rc_cfg.mode == AOM_Q)
-    rc->active_worst_quality = cpi->oxcf.rc_cfg.cq_level;
-
-  av1_rc_set_frame_target(cpi, target, cm->width, cm->height);
-  rc->base_frame_target = target;
-  cm->current_frame.frame_type = *frame_type;
-  // For fixed mode SVC: if KSVC is enabled remove inter layer
-  // prediction on spatial enhancement layer frames for frames
-  // whose base is not KEY frame.
-  if (cpi->ppi->use_svc && !svc->use_flexible_mode && svc->ksvc_fixed_mode &&
-      svc->number_spatial_layers > 1 &&
-      !svc->layer_context[layer].is_key_frame) {
-    ExternalFlags *const ext_flags = &cpi->ext_flags;
-    ext_flags->ref_frame_flags ^= AOM_GOLD_FLAG;
-  }
-}
 

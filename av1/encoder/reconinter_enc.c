@@ -57,29 +57,6 @@ static void enc_build_inter_predictors(const AV1_COMMON *cm, MACROBLOCKD *xd,
                          mi_y);
 }
 
-void av1_enc_build_inter_predictor_y(MACROBLOCKD *xd, int mi_row, int mi_col) {
-  const int mi_x = mi_col * MI_SIZE;
-  const int mi_y = mi_row * MI_SIZE;
-  struct macroblockd_plane *const pd = &xd->plane[AOM_PLANE_Y];
-  InterPredParams inter_pred_params;
-
-  struct buf_2d *const dst_buf = &pd->dst;
-  uint8_t *const dst = dst_buf->buf;
-  const MV mv = xd->mi[0]->mv[0].as_mv;
-  const struct scale_factors *const sf = xd->block_ref_scale_factors[0];
-
-  av1_init_inter_params(&inter_pred_params, pd->width, pd->height, mi_y, mi_x,
-                        pd->subsampling_x, pd->subsampling_y, xd->bd,
-                        is_cur_buf_hbd(xd), false, sf, pd->pre,
-                        xd->mi[0]->interp_filters);
-
-  inter_pred_params.conv_params = get_conv_params_no_round(
-      0, AOM_PLANE_Y, xd->tmp_conv_dst, MAX_SB_SIZE, false, xd->bd);
-
-  inter_pred_params.conv_params.use_dist_wtd_comp_avg = 0;
-  av1_enc_build_one_inter_predictor(dst, dst_buf->stride, &mv,
-                                    &inter_pred_params);
-}
 
 
 void av1_enc_build_inter_predictor(const AV1_COMMON *cm, MACROBLOCKD *xd,
@@ -140,83 +117,8 @@ static void setup_address_for_obmc(MACROBLOCKD *xd, int mi_row_offset,
                        num_planes);
 }
 
-static INLINE void build_obmc_prediction(MACROBLOCKD *xd, int rel_mi_row,
-                                         int rel_mi_col, uint8_t op_mi_size,
-                                         int dir, MB_MODE_INFO *above_mbmi,
-                                         void *fun_ctxt, const int num_planes) {
-  struct build_prediction_ctxt *ctxt = (struct build_prediction_ctxt *)fun_ctxt;
-  setup_address_for_obmc(xd, rel_mi_row, rel_mi_col, above_mbmi, ctxt,
-                         num_planes);
 
-  const int mi_x = (xd->mi_col + rel_mi_col) << MI_SIZE_LOG2;
-  const int mi_y = (xd->mi_row + rel_mi_row) << MI_SIZE_LOG2;
 
-  const BLOCK_SIZE bsize = xd->mi[0]->bsize;
-
-  InterPredParams inter_pred_params;
-
-  for (int j = 0; j < num_planes; ++j) {
-    const struct macroblockd_plane *pd = &xd->plane[j];
-    int bw = 0, bh = 0;
-
-    if (dir) {
-      // prepare left reference block size
-      bw = clamp(block_size_wide[bsize] >> (pd->subsampling_x + 1), 4,
-                 block_size_wide[BLOCK_64X64] >> (pd->subsampling_x + 1));
-      bh = (op_mi_size << MI_SIZE_LOG2) >> pd->subsampling_y;
-    } else {
-      // prepare above reference block size
-      bw = (op_mi_size * MI_SIZE) >> pd->subsampling_x;
-      bh = clamp(block_size_high[bsize] >> (pd->subsampling_y + 1), 4,
-                 block_size_high[BLOCK_64X64] >> (pd->subsampling_y + 1));
-    }
-
-    if (av1_skip_u4x4_pred_in_obmc(bsize, pd, dir)) continue;
-
-    const struct buf_2d *const pre_buf = &pd->pre[0];
-    const MV mv = above_mbmi->mv[0].as_mv;
-
-    av1_init_inter_params(&inter_pred_params, bw, bh, mi_y >> pd->subsampling_y,
-                          mi_x >> pd->subsampling_x, pd->subsampling_x,
-                          pd->subsampling_y, xd->bd, is_cur_buf_hbd(xd), 0,
-                          xd->block_ref_scale_factors[0], pre_buf,
-                          above_mbmi->interp_filters);
-    inter_pred_params.conv_params = get_conv_params(0, j, xd->bd);
-
-    av1_enc_build_one_inter_predictor(pd->dst.buf, pd->dst.stride, &mv,
-                                      &inter_pred_params);
-  }
-}
-
-void av1_build_prediction_by_above_preds(const AV1_COMMON *cm, MACROBLOCKD *xd,
-                                         uint8_t *tmp_buf[MAX_MB_PLANE],
-                                         int tmp_width[MAX_MB_PLANE],
-                                         int tmp_height[MAX_MB_PLANE],
-                                         int tmp_stride[MAX_MB_PLANE]) {
-  if (!xd->up_available) return;
-  struct build_prediction_ctxt ctxt = {
-    cm, tmp_buf, tmp_width, tmp_height, tmp_stride, xd->mb_to_right_edge, NULL
-  };
-  BLOCK_SIZE bsize = xd->mi[0]->bsize;
-  foreach_overlappable_nb_above(cm, xd,
-                                max_neighbor_obmc[mi_size_wide_log2[bsize]],
-                                build_obmc_prediction, &ctxt);
-}
-
-void av1_build_prediction_by_left_preds(const AV1_COMMON *cm, MACROBLOCKD *xd,
-                                        uint8_t *tmp_buf[MAX_MB_PLANE],
-                                        int tmp_width[MAX_MB_PLANE],
-                                        int tmp_height[MAX_MB_PLANE],
-                                        int tmp_stride[MAX_MB_PLANE]) {
-  if (!xd->left_available) return;
-  struct build_prediction_ctxt ctxt = {
-    cm, tmp_buf, tmp_width, tmp_height, tmp_stride, xd->mb_to_bottom_edge, NULL
-  };
-  BLOCK_SIZE bsize = xd->mi[0]->bsize;
-  foreach_overlappable_nb_left(cm, xd,
-                               max_neighbor_obmc[mi_size_high_log2[bsize]],
-                               build_obmc_prediction, &ctxt);
-}
 
 
 

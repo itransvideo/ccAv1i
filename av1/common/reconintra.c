@@ -1474,38 +1474,6 @@ void av1_predict_intra_block_facade(const AV1_COMMON *cm, MACROBLOCKD *xd,
   const SequenceHeader *seq_params = cm->seq_params;
 
   if (plane != AOM_PLANE_Y && mbmi->uv_mode == UV_CFL_PRED) {
-#if 0
-#if CONFIG_DEBUG
-    assert(is_cfl_allowed(xd));
-    const BLOCK_SIZE plane_bsize =
-        get_plane_block_size(mbmi->bsize, pd->subsampling_x, pd->subsampling_y);
-    (void)plane_bsize;
-    assert(plane_bsize < BLOCK_SIZES_ALL);
-    if (!xd->lossless[mbmi->segment_id]) {
-      assert(blk_col == 0);
-      assert(blk_row == 0);
-      assert(block_size_wide[plane_bsize] == tx_size_wide[tx_size]);
-      assert(block_size_high[plane_bsize] == tx_size_high[tx_size]);
-    }
-#endif
-    CFL_CTX *const cfl = &xd->cfl;
-    CFL_PRED_TYPE pred_plane = get_cfl_pred_type(plane);
-    if (!cfl->dc_pred_is_cached[pred_plane]) {
-      av1_predict_intra_block(xd, seq_params->sb_size,
-                              seq_params->enable_intra_edge_filter, pd->width,
-                              pd->height, tx_size, mode, angle_delta,
-                              use_palette, filter_intra_mode, dst, dst_stride,
-                              dst, dst_stride, blk_col, blk_row, plane);
-      if (cfl->use_dc_pred_cache) {
-        cfl_store_dc_pred(xd, dst, pred_plane, tx_size_wide[tx_size]);
-        cfl->dc_pred_is_cached[pred_plane] = true;
-      }
-    } else {
-      cfl_load_dc_pred(xd, dst, dst_stride, tx_size, pred_plane);
-    }
-    cfl_predict_block(xd, dst, dst_stride, tx_size, plane);
-    return;
-#endif
   }
   av1_predict_intra_block(
       xd, seq_params->sb_size, seq_params->enable_intra_edge_filter, pd->width,

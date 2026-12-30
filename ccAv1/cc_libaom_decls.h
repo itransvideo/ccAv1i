@@ -9,7 +9,6 @@
 extern const int16_t ac_qlookup_QTX[QINDEX_RANGE];
 void aom_var_filter_block2d_bil_first_pass_c(const uint8_t *a, uint16_t *b, unsigned int src_pixels_per_line, unsigned int pixel_step, unsigned int output_height, unsigned int output_width, const uint8_t *filter);
 void aom_var_filter_block2d_bil_second_pass_c(const uint16_t *a, uint8_t *b, unsigned int src_pixels_per_line, unsigned int pixel_step, unsigned int output_height, unsigned int output_width, const uint8_t *filter);
-void av1_count_colors(const uint8_t *src, int stride, int rows, int cols, int *val_count, int *num_colors);
 int16_t av1_dc_quant_QTX(int qindex, int delta, aom_bit_depth_t bit_depth);
 int av1_fast_palette_color_index_context( const uint8_t *color_map, int stride, int r, int c, int *color_idx) ;
 void av1_fwd_txfm(const int16_t *src_diff, tran_low_t *coeff, int diff_stride, TxfmParam *txfm_param);
@@ -31,7 +30,6 @@ int get_refresh_idx(RefFrameMapPair ref_frame_map_pairs[REF_FRAMES], int update_
 extern const uint32_t horz_filter_length_chroma[TX_SIZES_ALL][TX_SIZES_ALL];
 extern const uint32_t horz_filter_length_luma[TX_SIZES_ALL][TX_SIZES_ALL];
 void init_intra_predictors_internal(void);
-int intra_palette_prediction(ccAv1_s *ccAv1,int block_x,int block_y,int block_size,int plane, unsigned char *dst,int dst_stride);
 extern int kf_high_motion_minq_8[QINDEX_RANGE];
 extern int kf_low_motion_minq_8[QINDEX_RANGE];
 extern const int mode_lf_lut[];

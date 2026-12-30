@@ -65,18 +65,6 @@ void av1_make_inter_predictor(const uint8_t *src, int src_stride, uint8_t *dst,
   }
   // TODO(jingning): av1_warp_plane() can be further cleaned up.
   else if (inter_pred_params->mode == WARP_PRED) {
-#if 0
-    av1_warp_plane(
-        &inter_pred_params->warp_params, inter_pred_params->use_hbd_buf,
-        inter_pred_params->bit_depth, inter_pred_params->ref_frame_buf.buf0,
-        inter_pred_params->ref_frame_buf.width,
-        inter_pred_params->ref_frame_buf.height,
-        inter_pred_params->ref_frame_buf.stride, dst,
-        inter_pred_params->pix_col, inter_pred_params->pix_row,
-        inter_pred_params->block_width, inter_pred_params->block_height,
-        dst_stride, inter_pred_params->subsampling_x,
-        inter_pred_params->subsampling_y, &inter_pred_params->conv_params);
-#endif
   } else {
     assert(0 && "Unsupported inter_pred_params->mode");
   }
@@ -529,19 +517,6 @@ static AOM_INLINE void build_masked_compound_no_round(
 
 
 
-void av1_setup_dst_planes(struct macroblockd_plane *planes, BLOCK_SIZE bsize,
-                          const YV12_BUFFER_CONFIG *src, int mi_row, int mi_col,
-                          const int plane_start, const int plane_end) {
-  // We use AOMMIN(num_planes, MAX_MB_PLANE) instead of num_planes to quiet
-  // the static analysis warnings.
-  for (int i = plane_start; i < AOMMIN(plane_end, MAX_MB_PLANE); ++i) {
-    struct macroblockd_plane *const pd = &planes[i];
-    const int is_uv = i > 0;
-    setup_pred_plane(&pd->dst, bsize, src->buffers[i], src->crop_widths[is_uv],
-                     src->crop_heights[is_uv], src->strides[is_uv], mi_row,
-                     mi_col, NULL, pd->subsampling_x, pd->subsampling_y);
-  }
-}
 
 void av1_setup_pre_planes(MACROBLOCKD *xd, int idx,
                           const YV12_BUFFER_CONFIG *src, int mi_row, int mi_col,
@@ -611,19 +586,6 @@ static INLINE void increment_int_ptr(MACROBLOCKD *xd, int rel_mi_row,
   (void)num_planes;
 }
 
-void av1_count_overlappable_neighbors(const AV1_COMMON *cm, MACROBLOCKD *xd) {
-  MB_MODE_INFO *mbmi = xd->mi[0];
-
-  mbmi->overlappable_neighbors = 0;
-
-  if (!is_motion_variation_allowed_bsize(mbmi->bsize)) return;
-
-  foreach_overlappable_nb_above(cm, xd, INT_MAX, increment_int_ptr,
-                                &mbmi->overlappable_neighbors);
-  if (mbmi->overlappable_neighbors) return;
-  foreach_overlappable_nb_left(cm, xd, INT_MAX, increment_int_ptr,
-                               &mbmi->overlappable_neighbors);
-}
 
 // HW does not support < 4x4 prediction. To limit the bandwidth requirement, if
 // block-size of current plane is smaller than 8x8, always only blend with the
@@ -739,27 +701,6 @@ static INLINE void build_obmc_inter_pred_left(
 // top/left neighboring blocks' inter predictors with the regular inter
 // prediction. We assume the original prediction (bmc) is stored in
 // xd->plane[].dst.buf
-void av1_build_obmc_inter_prediction(const AV1_COMMON *cm, MACROBLOCKD *xd,
-                                     uint8_t *above[MAX_MB_PLANE],
-                                     int above_stride[MAX_MB_PLANE],
-                                     uint8_t *left[MAX_MB_PLANE],
-                                     int left_stride[MAX_MB_PLANE]) {
-#if 0
-  const BLOCK_SIZE bsize = xd->mi[0]->bsize;
-
-  // handle above row
-  struct obmc_inter_pred_ctxt ctxt_above = { above, above_stride };
-  foreach_overlappable_nb_above(cm, xd,
-                                max_neighbor_obmc[mi_size_wide_log2[bsize]],
-                                build_obmc_inter_pred_above, &ctxt_above);
-
-  // handle left column
-  struct obmc_inter_pred_ctxt ctxt_left = { left, left_stride };
-  foreach_overlappable_nb_left(cm, xd,
-                               max_neighbor_obmc[mi_size_high_log2[bsize]],
-                               build_obmc_inter_pred_left, &ctxt_left);
-#endif
-}
 
 
 
@@ -820,74 +761,11 @@ static AOM_INLINE void combine_interintra_highbd(
 }
 #endif
 
-void av1_build_intra_predictors_for_interintra(const AV1_COMMON *cm,
-                                               MACROBLOCKD *xd,
-                                               BLOCK_SIZE bsize, int plane,
-                                               const BUFFER_SET *ctx,
-                                               uint8_t *dst, int dst_stride) {
-  struct macroblockd_plane *const pd = &xd->plane[plane];
-  const int ssx = xd->plane[plane].subsampling_x;
-  const int ssy = xd->plane[plane].subsampling_y;
-  BLOCK_SIZE plane_bsize = get_plane_block_size(bsize, ssx, ssy);
-  PREDICTION_MODE mode = interintra_to_intra_mode[xd->mi[0]->interintra_mode];
-  assert(xd->mi[0]->angle_delta[PLANE_TYPE_Y] == 0);
-  assert(xd->mi[0]->angle_delta[PLANE_TYPE_UV] == 0);
-  assert(xd->mi[0]->filter_intra_mode_info.use_filter_intra == 0);
-  assert(xd->mi[0]->use_intrabc == 0);
-  const SequenceHeader *seq_params = cm->seq_params;
 
-  av1_predict_intra_block(xd, seq_params->sb_size,
-                          seq_params->enable_intra_edge_filter, pd->width,
-                          pd->height, max_txsize_rect_lookup[plane_bsize], mode,
-                          0, 0, FILTER_INTRA_MODES, ctx->plane[plane],
-                          ctx->stride[plane], dst, dst_stride, 0, 0, plane);
-}
-
-void av1_combine_interintra(MACROBLOCKD *xd, BLOCK_SIZE bsize, int plane,
-                            const uint8_t *inter_pred, int inter_stride,
-                            const uint8_t *intra_pred, int intra_stride) {
-#if 0
-  const int ssx = xd->plane[plane].subsampling_x;
-  const int ssy = xd->plane[plane].subsampling_y;
-  const BLOCK_SIZE plane_bsize = get_plane_block_size(bsize, ssx, ssy);
-#if CONFIG_AV1_HIGHBITDEPTH
-  if (is_cur_buf_hbd(xd)) {
-    combine_interintra_highbd(
-        xd->mi[0]->interintra_mode, xd->mi[0]->use_wedge_interintra,
-        xd->mi[0]->interintra_wedge_index, INTERINTRA_WEDGE_SIGN, bsize,
-        plane_bsize, xd->plane[plane].dst.buf, xd->plane[plane].dst.stride,
-        inter_pred, inter_stride, intra_pred, intra_stride, xd->bd);
-    return;
-  }
-#endif
-  combine_interintra(
-      xd->mi[0]->interintra_mode, xd->mi[0]->use_wedge_interintra,
-      xd->mi[0]->interintra_wedge_index, INTERINTRA_WEDGE_SIGN, bsize,
-      plane_bsize, xd->plane[plane].dst.buf, xd->plane[plane].dst.stride,
-      inter_pred, inter_stride, intra_pred, intra_stride);
-#endif
-}
 
 // build interintra_predictors for one plane
 void av1_build_interintra_predictor(const AV1_COMMON *cm, MACROBLOCKD *xd,
                                     uint8_t *pred, int stride,
                                     const BUFFER_SET *ctx, int plane,
                                     BLOCK_SIZE bsize) {
-#if 0
-  assert(bsize < BLOCK_SIZES_ALL);
-  if (is_cur_buf_hbd(xd)) {
-    DECLARE_ALIGNED(16, uint16_t, intrapredictor[MAX_SB_SQUARE]);
-    av1_build_intra_predictors_for_interintra(
-        cm, xd, bsize, plane, ctx, CONVERT_TO_BYTEPTR(intrapredictor),
-        MAX_SB_SIZE);
-    av1_combine_interintra(xd, bsize, plane, pred, stride,
-                           CONVERT_TO_BYTEPTR(intrapredictor), MAX_SB_SIZE);
-  } else {
-    DECLARE_ALIGNED(16, uint8_t, intrapredictor[MAX_SB_SQUARE]);
-    av1_build_intra_predictors_for_interintra(cm, xd, bsize, plane, ctx,
-                                              intrapredictor, MAX_SB_SIZE);
-    av1_combine_interintra(xd, bsize, plane, pred, stride, intrapredictor,
-                           MAX_SB_SIZE);
-  }
-#endif
 }

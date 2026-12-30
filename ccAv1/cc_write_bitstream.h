@@ -14,7 +14,6 @@
 
 void cc_write_partition(ccAv1_s *ccAv1,PARTITION_TYPE p,int block_x,int block_y,int block_size);
 int cc_write_skip(ccAv1_s *ccAv1, int block_x,int block_y);
-void cc_write_cdef(ccAv1_s *ccAv1, int block_x,int block_y);
 void cc_write_intra_prediction_modes(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);
 void cc_write_delta_q_params(ccAv1_s *ccAv1, int block_x,int block_y);
 void cc_write_filter_intra_mode_info(ccAv1_s *ccAv1, int block_x,int block_y,int block_size);

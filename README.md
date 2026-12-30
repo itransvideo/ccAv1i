@@ -206,7 +206,7 @@ It caches reference suites by binary SHA256 and parameters under `build/compress
 | `av1/` | Bundled libaom encoder/common sources, headers, config headers (`av1/config/`) and runtime CPU feature dispatch |
 | `common/` | libaom common utility sources (`args.c`, `ivfenc.c`, etc.) |
 | `third_party/vector/vector.h` | Single libaom third-party header still referenced via `encoder.h` type definitions (with `LICENSE` / `README.libaom`); all other unused `third_party` sources removed |
-| `av1/dotprod_kernels/` | 6 ARM NEON dotprod kernels plus `v315_inc/` self-contained headers (see `UPSTREAM.md` and `av1/dotprod_kernels/README.md`) |
+| `av1/dotprod_kernels/` | 4 ARM NEON dotprod kernels plus `v315_inc/` self-contained headers (see `UPSTREAM.md` and `av1/dotprod_kernels/README.md`) |
 | `tests/scripts/build_ext.py` | Standalone Xcode Release/Debug build wrapper |
 | `tools/legacy/` | Archived pre-refactor Python comparison scripts (`bd_comp.py`, `bdrate.py`, `ccAv1_valid*.py`); historical reference only, not part of product gates |
 | `tests/scripts/regression_boundaries.py` | Boundary, bit-exact recon, negative-CLI regression gate |

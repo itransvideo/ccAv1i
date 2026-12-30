@@ -976,45 +976,4 @@ void set_default_lf_deltas(struct loopfilter *lf) {
   av1_set_default_mode_deltas(lf->mode_deltas);
 }
 
-void av1_setup_frame_contexts(AV1_COMMON *cm) {
-  // Store the frame context into a special slot (not associated with any
-  // reference buffer), so that we can set up cm->pre_fc correctly later
-  // This function must ONLY be called when cm->fc has been initialized with
-  // default probs, either by av1_setup_past_independence or after manually
-  // initializing them
-  *cm->default_frame_context = *cm->fc;
-  // TODO(jack.haughton@argondesign.com): don't think this should be necessary,
-  // but could do with fuller testing
-  if (cm->tiles.large_scale) {
-    for (int i = LAST_FRAME; i <= ALTREF_FRAME; ++i) {
-      RefCntBuffer *const buf = get_ref_frame_buf(cm, i);
-      if (buf != NULL) buf->frame_context = *cm->fc;
-    }
-    for (int i = 0; i < cm->buffer_pool->num_frame_bufs; ++i)
-      cm->buffer_pool->frame_bufs[i].frame_context = *cm->fc;
-  }
-}
 
-void av1_setup_past_independence(AV1_COMMON *cm) {
-#if 0
-  // Reset the segment feature data to the default stats:
-  // Features disabled, 0, with delta coding (Default state).
-  av1_clearall_segfeatures(&cm->seg);
-
-  if (cm->cur_frame->seg_map) {
-    memset(cm->cur_frame->seg_map, 0,
-           (cm->cur_frame->mi_rows * cm->cur_frame->mi_cols));
-  }
-
-  // reset mode ref deltas
-  av1_set_default_ref_deltas(cm->cur_frame->ref_deltas);
-  av1_set_default_mode_deltas(cm->cur_frame->mode_deltas);
-  set_default_lf_deltas(&cm->lf);
-
-  av1_default_coef_probs(cm);
-  av1_init_mode_probs(cm->fc);
-  av1_init_mv_probs(cm);
-  cm->fc->initialized = 1;
-  av1_setup_frame_contexts(cm);
-#endif
-}
