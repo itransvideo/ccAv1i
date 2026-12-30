@@ -1327,7 +1327,7 @@ static const struct arg_def cc_arg_kf = ARG_DEF(NULL, "kf-interval", 1, "Keyfram
 static const struct arg_def cc_arg_kf2 = ARG_DEF(NULL, "kf-max-dist", 1, "Alias for kf-interval");
 static const struct arg_def cc_arg_recon = ARG_DEF(NULL, "recon", 1, "Optional output path for reconstructed YUV");
 static const struct arg_def cc_arg_debug = ARG_DEF(NULL, "debug", 0, "Enable encoder block debug log");
-static const struct arg_def cc_arg_fast = ARG_DEF(NULL, "fast", 1, "Fast preset (0=high compression default, 1=fast mode)");
+static const struct arg_def cc_arg_fast = ARG_DEF(NULL, "fast", 1, "Fast preset (0=high compression default, 1=fast mode, 2=enhanced-quality fast mode)");
 
 void parse_global_config(struct ccAv1EncoderConfig *global, const char ***argv)
 {

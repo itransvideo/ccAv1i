@@ -693,9 +693,9 @@ int intra_prediction(
             int n_y_cands = 0;
             for (int m = 0; m < INTRA_MODES; ++m) {
                 const int is_dir = av1_is_directional_mode((PREDICTION_MODE)m);
-                const int n_ang = is_dir ? (fm_tr ? 1 : 5) : 1;
+                const int n_ang = is_dir ? (fm_tr ? ((ccAv1->fast_mode == 2) ? 3 : 1) : 5) : 1;
                 for (int ai = 0; ai < n_ang; ++ai) {
-                    const int ang = is_dir ? search_angles[fm_tr ? 0 : ai] : 0;
+                    const int ang = is_dir ? search_angles[(fm_tr && ccAv1->fast_mode != 2) ? 0 : ai] : 0;
                     av1_predict_intra_block(&xd, sb_size, enable_edge_filter,
                                             xd.plane[0].width, xd.plane[0].height,
                                             luma_tx_size, (PREDICTION_MODE)m, ang * ANGLE_STEP,
@@ -744,7 +744,7 @@ int intra_prediction(
             }
 
             CCIntraCand y_short[8], uv_short[8];
-            const int n_y_short = cc_intra_shortlist(y_cands, n_y_cands, y_short, fm_tr ? 1 : (fm_f ? 3 : 4), DC_PRED);
+            const int n_y_short = cc_intra_shortlist(y_cands, n_y_cands, y_short, fm_tr ? ((ccAv1->fast_mode == 2) ? 2 : 1) : (fm_f ? 3 : 4), DC_PRED);
             const int n_uv_short = cc_intra_shortlist(uv_cands, n_uv_cands, uv_short, fm_tr ? 1 : (fm_f ? 1 : 2), UV_DC_PRED);
 
             const int q = ccAv1->enc_quant_dequant_params.dequants.y_dequant_QTX[mbmi->current_qindex][0];
@@ -776,7 +776,7 @@ int intra_prediction(
             cc_intra_set_block_mi(ccAv1, blk_x, blk_y, bw, bh, bsize, tx_size,
                                   best_y_mode, best_y_angle, best_uv_mode, best_uv_angle, 1);
             const TX_TYPE def_luma_tx = cc_intra_plane_tx_type(mbmi, 0, luma_tx_size, reduced_tx_set);
-            const TX_TYPE best_luma_tx = fm_tr ? def_luma_tx : cc_intra_select_luma_tx_type(
+            const TX_TYPE best_luma_tx = (fm_tr && ccAv1->fast_mode != 2) ? def_luma_tx : cc_intra_select_luma_tx_type(
                 ccAv1, &xd, block_x, block_y, blk_x, blk_y, block_size, bsize, luma_tx_size, uv_tx_size,
                 best_y_mode, best_y_angle, best_uv_mode, best_uv_angle, rdmult, best_cost, def_luma_tx);
 
