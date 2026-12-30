@@ -19,7 +19,7 @@ int cc_write_frame_header(ccAv1_s *ccAv1,PackBSParams *ppack_bs_params, uint8_t 
 int cc_inter_frame_update_refframes(ccAv1_s *ccAv1);
 int cc_manage_refframes(ccAv1_s *ccAv1);
 int cc_refresh_reference_frames(ccAv1_s *ccAv1);
-int cc_assign_cur_frame_new_fb(ccAv1_s *ccAv1);
+void cc_assign_cur_frame_new_fb(ccAv1_s *ccAv1);
 int cc_av1_get_refresh_frame_flags(ccAv1_s *ccAv1,RefFrameMapPair ref_frame_map_pairs[REF_FRAMES]);
 int cc_get_ref_frame_map_idx(ccAv1_s *ccAv1,const MV_REFERENCE_FRAME ref_frame);
 int cc_update_fb_of_context_type(ccAv1_s *ccAv1);

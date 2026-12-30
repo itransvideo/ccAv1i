@@ -117,7 +117,7 @@ void cc_write_intra_prediction_modes_inter(ccAv1_s *ccAv1, int block_x,int block
 
 void cc_add_ref_mv_candidate(
     const MB_MODE_INFO *const candidate, const MV_REFERENCE_FRAME rf,
-    uint8_t *refmv_count, uint8_t *ref_match_count, uint8_t *newmv_count,
+    uint8_t *refmv_count, int *ref_match_count, uint8_t *newmv_count,
     CANDIDATE_MV *ref_mv_stack, uint16_t *ref_mv_weight,
     uint16_t weight) {
   if (!is_inter_block(candidate)) return;
@@ -616,7 +616,7 @@ int findPredictMode(
         sub_pre_buf.buf0 = ref_img->frame[0];
         av1_init_inter_params(&sub_ipp, block_size, block_size, block_y, block_x,
                               0, 0, 8, 0, 0, &sub_sf, &sub_pre_buf, sub_ifilters);
-        sub_ipp.conv_params = get_conv_params_no_round(0, 0, sub_pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+        sub_ipp.conv_params = get_conv_params_no_round(0, 0, (CONV_BUF_TYPE *)sub_pre_buf.buf0, MAX_SB_SIZE, 0, 8);
 
         MV best_mv = *mv;
         uint64_t besterr = cc_subpel_y_ssd(ccAv1, block_x, block_y, block_size, best_mv, UINT64_MAX, &sub_ipp);
@@ -980,7 +980,7 @@ static uint8_t *cc_get_plane_pred_cached(ccAv1_s *ccAv1, ccAv1_frame_s *ref_img,
     pre_buf.buf = ref_img->frame[plane];
     pre_buf.buf0 = ref_img->frame[plane];
     av1_init_inter_params(&inter_pred_params, h, w, block_y >> ss, block_x >> ss, ss, ss, 8, 0, 0, &sf, &pre_buf, interp_filters);
-    inter_pred_params.conv_params = get_conv_params_no_round(0, plane, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+    inter_pred_params.conv_params = get_conv_params_no_round(0, plane, (CONV_BUF_TYPE *)pre_buf.buf0, MAX_SB_SIZE, 0, 8);
     enc_calc_subpel_params(&mv, &inter_pred_params, &src_ref, &subpel_params, &ref_stride);
     av1_make_inter_predictor(src_ref, ref_stride, dst, w, &inter_pred_params, &subpel_params);
     CCPredCacheKey *wk = &rs->pred_key[ins];
@@ -2144,7 +2144,7 @@ static void cc_find_inter_mode_rdo(ccAv1_s *ccAv1, int block_x, int block_y,
             pre_buf.buf = ref_img->frame[0];
             pre_buf.buf0 = ref_img->frame[0];
             av1_init_inter_params(&inter_pred_params, bh_px, bw_px, block_y, block_x, 0, 0, 8, 0, 0, &sf, &pre_buf, ifilters);
-            inter_pred_params.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+            inter_pred_params.conv_params = get_conv_params_no_round(0, 0, (CONV_BUF_TYPE *)pre_buf.buf0, MAX_SB_SIZE, 0, 8);
             enc_calc_subpel_params(&best_mv, &inter_pred_params, &src_ref, &subpel_params, &ref_st);
             av1_make_inter_predictor(src_ref, ref_st, pred_f, bw_px, &inter_pred_params, &subpel_params);
             uint64_t ssd_f = (uint64_t)aom_sse(src_l, src_l_st, pred_f, bw_px, bw_px, bh_px);
@@ -2252,7 +2252,7 @@ static CCSmsFeatVal cc_sms_me_compute(ccAv1_s *ccAv1, int block_x, int block_y, 
     pre_buf.width = ref_img->width[0]; pre_buf.height = ref_img->height[0];
     pre_buf.stride = ref_img->stride[0]; pre_buf.buf = ref_img->frame[0]; pre_buf.buf0 = ref_img->frame[0];
     av1_init_inter_params(&sub_ipp, bs, bs, block_y, block_x, 0, 0, 8, 0, 0, &sf, &pre_buf, filt);
-    sub_ipp.conv_params = get_conv_params_no_round(0, 0, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+    sub_ipp.conv_params = get_conv_params_no_round(0, 0, (CONV_BUF_TYPE *)pre_buf.buf0, MAX_SB_SIZE, 0, 8);
 
     uint64_t best_err = cc_subpel_y_ssd(ccAv1, block_x, block_y, bs, mv8, UINT64_MAX, &sub_ipp);
     static const MV s_off[4] = {{0, 4}, {0, -4}, {4, 0}, {-4, 0}};
@@ -2693,7 +2693,7 @@ int inter_prediction(
                     } else {
                         av1_init_inter_params(&inter_pred_params, txhpx>>(plane>0), txwpx>>(plane>0), block_y_pixel, block_x_pixel,
                                               (plane>0), (plane>0), 8, 0, 0, &sf, &pre_buf, interp_filters);
-                        inter_pred_params.conv_params = get_conv_params_no_round(0, plane, pre_buf.buf0, MAX_SB_SIZE, 0, 8);
+                        inter_pred_params.conv_params = get_conv_params_no_round(0, plane, (CONV_BUF_TYPE *)pre_buf.buf0, MAX_SB_SIZE, 0, 8);
                         enc_calc_subpel_params(&mbmi->mv[0].as_mv, &inter_pred_params, &src, &subpel_params, &src_stride);
                         av1_make_inter_predictor(src, src_stride, pblock, dst_stride, &inter_pred_params, &subpel_params);
                     }

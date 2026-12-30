@@ -324,7 +324,7 @@ int cc_get_free_fb(ccAv1_s *ccAv1) {
 
   return i;
 }
-int cc_assign_cur_frame_new_fb(ccAv1_s *ccAv1)
+void cc_assign_cur_frame_new_fb(ccAv1_s *ccAv1)
 {
     if (ccAv1->cur_frame != NULL) {
       --ccAv1->cur_frame->ref_count;
@@ -333,12 +333,10 @@ int cc_assign_cur_frame_new_fb(ccAv1_s *ccAv1)
 
     // Assign a new framebuffer
     const int new_fb_idx = cc_get_free_fb(ccAv1);
-    if (new_fb_idx == INVALID_IDX) return NULL;
+    if (new_fb_idx == INVALID_IDX) return;
 
     ccAv1->cur_frame = &ccAv1->buffer_pool->frame_bufs[new_fb_idx];
-//    ccAv1->cur_frame->buf.buf_8bit_valid = 0;
     av1_zero(ccAv1->cur_frame->interp_filter_selected);
-    return ccAv1->cur_frame;
 }
 int cc_get_free_ref_map_index(RefFrameMapPair ref_map_pairs[REF_FRAMES]) {
   for (int idx = 0; idx < REF_FRAMES; ++idx)
