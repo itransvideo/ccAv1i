@@ -207,7 +207,7 @@ def main():
             failures.append(("cli", [f"rc={r.returncode} frames={info.get('parsed_frame_count')} fps={rate}/{scale} files={files}"]))
             print(f"FAIL cli: rc={r.returncode} frames={info.get('parsed_frame_count')} fps={rate}/{scale} files={files}", flush=True)
         # 6. --help and --version work from any cwd and create no files
-        for flag, tag, needle in (("--help", "help_cli", "--preset"), ("--version", "version_cli", "ccAv1i 1.0.0")):
+        for flag, tag, needle in (("--help", "help_cli", "--preset"), ("--version", "version_cli", "ccAv1i 1.1.0")):
             dflag = tmp_root / tag
             dflag.mkdir()
             rflag = subprocess.run([str(binary), flag], cwd=str(dflag), capture_output=True, text=True, timeout=30)

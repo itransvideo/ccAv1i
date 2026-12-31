@@ -17,6 +17,8 @@ struct ccav1_encoder {
     cc_rate_control_t rc;
     int cq_level;
     int cbr_enabled;
+    int kf_min_interval;
+    int scene_cut;
     int width, height;
     size_t yuv_size;
     uint8_t *dst;
@@ -51,6 +53,74 @@ void ccav1_config_init_default(ccav1_config *cfg, int width, int height) {
     cfg->rate_mode = CCAV1_RATE_CQ;
     cfg->cq_level = 32;
     cfg->target_bitrate_kbps = 0;
+    cfg->kf_min_interval = 16;
+    cfg->scene_cut = 1;
+    cfg->color_range = 0;
+    cfg->color_primaries = AOM_CICP_CP_UNSPECIFIED;
+    cfg->color_trc = AOM_CICP_TC_UNSPECIFIED;
+    cfg->color_matrix = AOM_CICP_MC_UNSPECIFIED;
+    cfg->chroma_sample_position = AOM_CSP_UNKNOWN;
+}
+
+static int cc_color_primaries_valid(int v) {
+    switch (v) {
+        case AOM_CICP_CP_UNSPECIFIED:
+        case AOM_CICP_CP_BT_709:
+        case AOM_CICP_CP_BT_470_M:
+        case AOM_CICP_CP_BT_470_B_G:
+        case AOM_CICP_CP_BT_601:
+        case AOM_CICP_CP_SMPTE_240:
+        case AOM_CICP_CP_GENERIC_FILM:
+        case AOM_CICP_CP_BT_2020:
+        case AOM_CICP_CP_XYZ:
+        case AOM_CICP_CP_SMPTE_431:
+        case AOM_CICP_CP_SMPTE_432:
+        case AOM_CICP_CP_EBU_3213:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static int cc_color_trc_valid(int v) {
+    switch (v) {
+        case AOM_CICP_TC_UNSPECIFIED:
+        case AOM_CICP_TC_BT_709:
+        case AOM_CICP_TC_BT_470_M:
+        case AOM_CICP_TC_BT_470_B_G:
+        case AOM_CICP_TC_BT_601:
+        case AOM_CICP_TC_SMPTE_240:
+        case AOM_CICP_TC_LINEAR:
+        case AOM_CICP_TC_LOG_100:
+        case AOM_CICP_TC_LOG_100_SQRT10:
+        case AOM_CICP_TC_IEC_61966:
+        case AOM_CICP_TC_BT_1361:
+        case AOM_CICP_TC_SRGB:
+        case AOM_CICP_TC_BT_2020_10_BIT:
+        case AOM_CICP_TC_BT_2020_12_BIT:
+        case AOM_CICP_TC_SMPTE_2084:
+        case AOM_CICP_TC_SMPTE_428:
+        case AOM_CICP_TC_HLG:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static int cc_color_matrix_valid(int v) {
+    switch (v) {
+        case AOM_CICP_MC_UNSPECIFIED:
+        case AOM_CICP_MC_BT_709:
+        case AOM_CICP_MC_FCC:
+        case AOM_CICP_MC_BT_470_B_G:
+        case AOM_CICP_MC_BT_601:
+        case AOM_CICP_MC_SMPTE_240:
+        case AOM_CICP_MC_BT_2020_NCL:
+        case AOM_CICP_MC_CHROMAT_NCL:
+            return 1;
+        default:
+            return 0;
+    }
 }
 
 ccav1_encoder *ccav1_encoder_create(const ccav1_config *cfg, char *errbuf, size_t errbuf_size) {
@@ -87,6 +157,18 @@ ccav1_encoder *ccav1_encoder_create(const ccav1_config *cfg, char *errbuf, size_
         cc_set_err(errbuf, errbuf_size, "Error: invalid rate_mode.\n");
         return NULL;
     }
+    if (cfg->kf_min_interval < 0 || (cfg->scene_cut != 0 && cfg->scene_cut != 1)) {
+        cc_set_err(errbuf, errbuf_size, "Error: kf_min_interval must be >= 0 and scene_cut must be 0 or 1.\n");
+        return NULL;
+    }
+    if ((cfg->color_range != 0 && cfg->color_range != 1) ||
+        !cc_color_primaries_valid(cfg->color_primaries) ||
+        !cc_color_trc_valid(cfg->color_trc) ||
+        !cc_color_matrix_valid(cfg->color_matrix) ||
+        (cfg->chroma_sample_position < 0 || cfg->chroma_sample_position > 2)) {
+        cc_set_err(errbuf, errbuf_size, "Error: invalid color configuration (color_range 0/1, valid CICP ids, color_matrix non-identity for 4:2:0, chroma_sample_position 0..2).\n");
+        return NULL;
+    }
 
     ccav1_encoder *e = (ccav1_encoder *)calloc(1, sizeof(ccav1_encoder));
     if (e == NULL) {
@@ -103,10 +185,17 @@ ccav1_encoder *ccav1_encoder_create(const ccav1_config *cfg, char *errbuf, size_
 
     e->cc = (cc_encoder_state_t *)cc_encode_init(width, height, NULL);
     if (e->cc == NULL) goto fail;
+    e->kf_min_interval = cfg->kf_min_interval;
+    e->scene_cut = cfg->scene_cut;
     e->cc->kf_interval = cfg->kf_interval;
     e->cc->fast_mode = cfg->preset;
 
     cc_encoder_set(e->cc);
+    e->cc->seq_params.color_primaries = (aom_color_primaries_t)cfg->color_primaries;
+    e->cc->seq_params.transfer_characteristics = (aom_transfer_characteristics_t)cfg->color_trc;
+    e->cc->seq_params.matrix_coefficients = (aom_matrix_coefficients_t)cfg->color_matrix;
+    e->cc->seq_params.color_range = cfg->color_range;
+    e->cc->seq_params.chroma_sample_position = (aom_chroma_sample_position_t)cfg->chroma_sample_position;
     av1_rc_init_minq_luts();
 
     size_t dst_cap = (size_t)width * (size_t)height * 4u;
@@ -128,7 +217,12 @@ fail:
 }
 
 int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_size, ccav1_packet *pkt) {
-    if (e == NULL || e->cc == NULL || yuv_i420 == NULL || pkt == NULL || yuv_size < e->yuv_size) {
+    return ccav1_encode_frame_flags(e, yuv_i420, yuv_size, CCAV1_FRAME_FLAG_NONE, pkt);
+}
+
+int ccav1_encode_frame_flags(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_size, unsigned int flags, ccav1_packet *pkt) {
+    if (e == NULL || e->cc == NULL || yuv_i420 == NULL || pkt == NULL || yuv_size < e->yuv_size ||
+        (flags & ~(unsigned int)CCAV1_FRAME_FLAG_KEY) != 0u) {
         return CCAV1_ERR_INVALID_ARG;
     }
     memcpy(e->yuv_buf, yuv_i420, e->yuv_size);
@@ -151,7 +245,10 @@ int ccav1_encode_frame(ccav1_encoder *e, const uint8_t *yuv_i420, size_t yuv_siz
     uint8_t *tile_data_curr = e->tile_head;
 
     int cc_want_kf = (cc_get_frame_type_default(enc_handle, counter) == KEY_FRAME);
-    if (!cc_want_kf && counter >= 16 && enc_handle->frames_since_key >= 16) {
+    if (!cc_want_kf && (flags & CCAV1_FRAME_FLAG_KEY)) {
+        cc_want_kf = 1;
+    } else if (!cc_want_kf && e->scene_cut && e->kf_min_interval >= 0 &&
+               counter >= e->kf_min_interval && enc_handle->frames_since_key >= e->kf_min_interval) {
         const int pw = enc_handle->width, ph = enc_handle->height;
         const unsigned char *cur_y = input_yuv_buf;
         const unsigned char *prev_y = enc_handle->last_yuv->frame[0];

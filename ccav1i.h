@@ -1,7 +1,7 @@
 #ifndef CCAV1I_PUBLIC_H_
 #define CCAV1I_PUBLIC_H_
 
-#define CCAV1I_VERSION_STRING "1.0.0"
+#define CCAV1I_VERSION_STRING "1.1.0"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -32,7 +32,20 @@ typedef struct ccav1_config {
     int rate_mode;           /* ccav1_rate_mode value */
     int cq_level;            /* used when rate_mode == CCAV1_RATE_CQ: integer in [0, 63] */
     int target_bitrate_kbps; /* used when rate_mode == CCAV1_RATE_CBR: positive kbps */
+    int kf_min_interval;         /* min frames between automatic scene-cut keyframes (>= 0, default 16); forced keyframes ignore it */
+    int scene_cut;               /* automatic scene-cut keyframes: 0 = off, 1 = on (default 1); periodic kf_interval keyframes are unaffected */
+    int color_range;             /* 0 = limited/studio [16,235] (default), 1 = full [0,255] */
+    int color_primaries;         /* CICP color primaries: 1=BT.709, 6=BT.601, 5=BT.470BG, 9=BT.2020, 2=unspecified (default 2) */
+    int color_trc;               /* CICP transfer characteristics: 1=BT.709, 6=BT.601, 13=sRGB, 2=unspecified (default 2) */
+    int color_matrix;            /* CICP matrix coefficients for 4:2:0: 1=BT.709, 6=BT.601, 5=BT.470BG, 4=FCC, 7=SMPTE240M, 9=BT.2020-NCL, 12=chroma-derived-NCL, 2=unspecified (default 2); identity 0 not allowed */
+    int chroma_sample_position;  /* 0=unknown (default), 1=vertical, 2=colocated */
 } ccav1_config;
+
+/* Bit flags for ccav1_encode_frame_flags(). Values match standard CICP numbering above. */
+typedef enum ccav1_frame_flag {
+    CCAV1_FRAME_FLAG_NONE = 0,
+    CCAV1_FRAME_FLAG_KEY = 1  /* force this frame to be a keyframe */
+} ccav1_frame_flag;
 
 typedef enum ccav1_status {
     CCAV1_OK = 0,               /* success */
@@ -61,6 +74,13 @@ ccav1_encoder *ccav1_encoder_create(const ccav1_config *cfg, char *errbuf, size_
  * Returns CCAV1_OK (0) on success, CCAV1_ERR_INVALID_ARG (-1) on invalid arguments, or CCAV1_ERR_ENCODE (-2) on internal encode failure.
  */
 int ccav1_encode_frame(ccav1_encoder *enc, const uint8_t *yuv_i420, size_t yuv_size, ccav1_packet *pkt);
+
+/*
+ * Like ccav1_encode_frame(), with per-frame flags (CCAV1_FRAME_FLAG_*).
+ * CCAV1_FRAME_FLAG_KEY forces a keyframe at any position (overriding kf_interval and kf_min_interval).
+ * flags = 0 is byte-identical to ccav1_encode_frame(). Returns CCAV1_ERR_INVALID_ARG on unknown flags.
+ */
+int ccav1_encode_frame_flags(ccav1_encoder *enc, const uint8_t *yuv_i420, size_t yuv_size, unsigned int flags, ccav1_packet *pkt);
 
 /* Returns CCAV1_OK (0) on success or CCAV1_ERR_INVALID_ARG (-1) on invalid handle/plane. */
 int ccav1_get_recon_plane(const ccav1_encoder *enc, int plane,

@@ -32,3 +32,6 @@ jobs:
 
       - name: Public API, static library and example test
         run: python3 tests/scripts/test_public_api.py
+
+      - name: Keyframe and color signaling API test
+        run: python3 tests/scripts/test_kf_color_api.py

@@ -59,7 +59,7 @@ A convenience `Makefile` wraps the common tasks (build outputs still go to `buil
 ```bash
 make          # Release build of the ccAv1i CLI
 make lib      # build build/lib/libccav1i.a static library
-make test     # build and run boundary, CBR and public API tests
+make test     # build and run boundary, CBR and API tests
 make clean    # remove build/xcode
 ```
 
@@ -199,6 +199,31 @@ clang -O2 -I. my_app.c build/lib/libccav1i.a -Wl,-dead_strip -lm -o my_app
 
 Each `ccav1_packet.data` buffer is owned by the handle and remains valid until the next `ccav1_encode_frame()` or `ccav1_encoder_destroy()` call on that same handle. Reconstructed YUV from the most recent frame is available via `ccav1_get_recon_plane()`.
 
+### Forced keyframes, keyframe policy and color signaling (API 1.1.0)
+
+`ccav1_config` has additional fields after `target_bitrate_kbps` (always initialize via `ccav1_config_init_default()` so they get defaults that reproduce the original 1.0.0 bitstream):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `kf_min_interval` | 16 | Minimum frame distance between automatic scene-cut keyframes (`>= 0`); forced keyframes ignore it |
+| `scene_cut` | 1 | Set `0` to disable automatic scene-cut keyframes (periodic `kf_interval` keyframes still occur) |
+| `color_range` | 0 | `0` = limited/studio range, `1` = full range |
+| `color_primaries` | 2 | CICP color primaries (`1`=BT.709, `6`=BT.601/SMPTE170M, `9`=BT.2020, `2`=unspecified) |
+| `color_trc` | 2 | CICP transfer characteristics (`1`=BT.709, `6`=BT.601, `13`=sRGB, `14`=BT.2020 10-bit, `2`=unspecified) |
+| `color_matrix` | 2 | CICP matrix coefficients for 4:2:0 (`1`=BT.709, `6`=BT.601, `5`=BT.470BG, `4`=FCC, `7`=SMPTE240M, `9`=BT.2020-NCL, `12`=chroma-derived-NCL, `2`=unspecified); identity `0` is rejected |
+| `chroma_sample_position` | 0 | `0`=unknown, `1`=vertical, `2`=colocated |
+
+Color values use standard ISO CICP numbering (numerically identical to FFmpeg `AVColorPrimaries`, `AVColorTransferCharacteristic` and non-identity `AVColorSpace` values). When all three of primaries/trc/matrix are unspecified, the sequence header writes `color_description_present = 0` (original default behavior). Color configuration is fixed for the lifetime of the encoder handle and is signaled in the sequence header written on keyframes.
+
+To force a keyframe on a specific input frame, call `ccav1_encode_frame_flags()` with `CCAV1_FRAME_FLAG_KEY`:
+
+```c
+ccav1_packet pkt;
+ccav1_encode_frame_flags(enc, yuv, fsz, CCAV1_FRAME_FLAG_KEY, &pkt);  /* frame 0 is always a keyframe */
+```
+
+`ccav1_encode_frame()` is equivalent to `ccav1_encode_frame_flags(..., CCAV1_FRAME_FLAG_NONE, ...)` and remains byte-identical to earlier releases.
+
 ### Threading model
 
 Handles own their per-instance encoder state, and sequential or interleaved use of multiple handles in one thread is verified to be bit-exact with solo encoding. Concurrent encoding calls from multiple threads on separate handles are **not** currently guaranteed to be thread-safe; serialize calls externally if using threads.
@@ -214,6 +239,57 @@ clang -O2 -I. examples/encode_yuv.c build/lib/libccav1i.a -Wl,-dead_strip -lm -o
 ```
 
 Usage: `./encode_yuv <input.yuv> <width> <height> <output.ivf> [cq_level=32]`. It uses the `default` preset and writes a standard IVF container (30 fps). `test_public_api.py` compiles this example and verifies that its IVF output is byte-for-byte identical to the `ccAv1i` CLI with matching parameters.
+
+### FFmpeg integration (`libccav1i`, macOS arm64 only)
+
+ccAv1i can be used directly inside FFmpeg 9.1 as `-c:v libccav1i` via the wrapper file `libavcodec/libccav1ienc.c` (verified with FFmpeg tag `n9.1`, 9.1 "Gauss"). The ready-to-apply patch, standalone wrapper source and full integration guide (including manual porting steps) live in [`integrations/ffmpeg/`](integrations/ffmpeg/README.md).
+
+1. Build the static library in this repository:
+
+   ```bash
+   python3 tests/scripts/build_lib.py
+   ```
+
+2. Apply the patch in a clean FFmpeg `n9.1` tree, then configure and build FFmpeg 9.1 (macOS arm64), pointing `configure` to the ccAv1i repository root. On Macs without hardware AV1 decoding (e.g. Apple M1), include `--enable-libdav1d` if you want FFmpeg to software-decode AV1 (`libdav1d` decoder; FFmpeg 9.1's native `av1` decoder is hardware-only on macOS):
+
+   ```bash
+   # In the FFmpeg source tree (tag n9.1):
+   git apply /path/to/ccAv1i/integrations/ffmpeg/ffmpeg-n9.1-libccav1i.patch
+   ./configure --disable-debug --disable-doc \
+       --enable-libccav1i --ccav1i-dir=/path/to/ccAv1i \
+       --enable-libdav1d
+   make -j$(sysctl -n hw.ncpu) ffmpeg ffprobe
+   ```
+
+3. Usage examples (binary path `<ffmpeg-build>/ffmpeg`):
+
+   ```bash
+   FF=/path/to/ffmpeg-build/ffmpeg
+
+   # Constant quality (default CQ 32; -preset: fast | default | slow)
+   $FF -i input.mp4 -c:v libccav1i -preset default -crf 32 out.ivf
+   $FF -i input.mp4 -c:v libccav1i -preset fast -crf 30 out.mp4
+
+   # Single-pass CBR via -b:v (do not combine with -crf)
+   $FF -i input.mp4 -c:v libccav1i -b:v 800k out.mkv
+
+   # Forced keyframes and GOP control
+   $FF -i input.mp4 -c:v libccav1i -g 100 -keyint_min 16 \
+       -force_key_frames "expr:eq(n,0)+eq(n,7)+eq(n,8)" out.mp4
+
+   # Color matrix / primaries / transfer / range tagging (FFmpeg 9.1 syncs encoder
+   # color fields from filtered frames; setparams tags frames without pixel conversion)
+   $FF -i input.mp4 -vf setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv \
+       -c:v libccav1i -crf 32 out.mp4
+   ```
+
+Supported features: `fast`/`default`/`slow` presets, CQ (`-crf`) and single-pass CBR (`-b:v`), `g`/`keyint_min`/`scene-cut` GOP controls, forced keyframes via `-force_key_frames`, CICP color range/matrix/primaries/transfer signaling in both the sequence header and MP4/MKV container metadata, and `extract_extradata` integration for MP4 `av1C`. Input format is 8-bit `yuv420p` (FFmpeg auto-converts other formats via scale filters), and width/height must be multiples of 8 — non-multiple-of-8 input fails with a clear message suggesting `-vf pad=ceil(iw/8)*8:ceil(ih/8)*8`.
+
+End-to-end verification script (run after building the wrapper FFmpeg binary; requires `aomdec`, `dav1d`, and `libdav1d` enabled in that FFmpeg build):
+
+```bash
+python3 tests/scripts/test_ffmpeg_integration.py --ffmpeg /path/to/ffmpeg-build/ffmpeg
+```
 
 ### API, static-library and multi-instance test
 
@@ -288,7 +364,15 @@ If a required tool cannot be found, the script exits non-zero with a clear messa
 
 For standard YUV test clips, `load_real_clips` searches `--streams-dir DIR` (if given), else `CCAV1_STREAMS_DIR` (if set), else `<repo>/streams` and `<repo>/../../streams` (i.e. two directories above the repository root).
 
-### 4. Optional BD-PSNR / BD-RATE evaluation
+### 4. Keyframe policy and color signaling API test
+
+```bash
+python3 tests/scripts/test_kf_color_api.py
+```
+
+Builds `libccav1i.a` and verifies forced-keyframe positions (overriding `kf_interval` and `kf_min_interval`), `scene_cut=0` fixed intervals, `flags=0` bit-exactness with `ccav1_encode_frame()`, invalid-argument rejection, and color CICP signaling: streams are decoded with `aomdec` and `dav1d` byte-identically to reconstructed YUV, and `ffprobe` reports the expected `color_range`/`color_space`/`color_primaries`/`color_transfer` values.
+
+### 5. Optional BD-PSNR / BD-RATE evaluation
 
 `tests/bench/compression_eval.py` compares a candidate binary against a reference `aomenc` (and optionally an older `ccAv1i` binary via `--self-baseline`):
 
@@ -319,6 +403,8 @@ It caches reference suites by binary SHA256 and parameters under `build/compress
 | `ccav1i.h` | Public C API header for embedding the encoder (opaque `ccav1_encoder` handle) |
 | `tests/scripts/build_lib.py` | Builds static library `libccav1i.a` (excludes CLI `main`) |
 | `tests/scripts/test_public_api.py` | Self-contained API/static-library test (multi-instance bit-exactness + `strict3`) |
+| `tests/scripts/test_kf_color_api.py` | Self-contained forced-keyframe and color-signaling API test |
+| `tests/scripts/test_ffmpeg_integration.py` | Optional FFmpeg `libccav1i` wrapper end-to-end test (pass `--ffmpeg` path) |
 | `tools/legacy/` | Archived pre-refactor Python comparison scripts (`bd_comp.py`, `bdrate.py`, `ccAv1_valid*.py`); historical reference only, not part of product gates |
 | `tests/scripts/regression_boundaries.py` | Boundary, bit-exact recon, negative-CLI regression gate |
 | `tests/bench/cbr_eval.py`, `compression_eval.py` | CBR and compression/BD evaluators |
