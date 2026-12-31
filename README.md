@@ -1,5 +1,7 @@
 # ccAv1i
 
+[![CI](https://github.com/itransvideo/ccAv1i/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/itransvideo/ccAv1i/actions/workflows/ci.yml)
+
 ccAv1i is a compact, standalone, single-pass **AV1 video encoder** written in C, targeting fast, low-latency, forward-only encoding on Apple Silicon.
 
 It is designed to be small, self-contained, and easy to build: all encoder and bundled libaom-derived C sources and headers live inside this repository, with no git submodules and no source dependencies outside the repository.
